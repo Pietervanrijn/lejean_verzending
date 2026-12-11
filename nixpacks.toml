@@ -1,36 +1,29 @@
-# Chromium voor puppeteer: teruggevallen op Puppeteer's eigen gedownloade Chrome
-# i.p.v. de Nix-chromium hieronder, want die Nix-stap wordt sinds kort niet meer
-# uitgevoerd - zie toelichting.
+# Chromium voor Puppeteer op Railway (Railpack-builder).
 #
-# Dit bestand voegde sinds 2026-09-25 "chromium" toe aan de Nix-pakketlijst van
-# Nixpacks, met PUPPETEER_SKIP_DOWNLOAD=true zodat "npm install" zijn eigen
-# Chromium (~200 MB) niet meer downloadde - dat werkte maandenlang goed.
+# Geschiedenis:
+# - Sinds 2026-09-25 (PR #71) zette dit bestand "chromium" in de Nix-pakketlijst
+#   en PUPPETEER_SKIP_DOWNLOAD=true, zodat "npm install" geen eigen Chromium
+#   (~200 MB) downloadde. Werkte maandenlang goed onder de Nixpacks-builder.
+# - Op 2026-12-11 liep pakbon/label-PDF-rendering stuk op "Could not find
+#   Chrome": Railway bouwt deze service inmiddels via de nieuwere
+#   "Railpack"-builder (Settings > Build > Builder: Railpack). Railpack
+#   negeert [phases.setup] nixPkgs volledig (geen Nix-Chromium-installatie
+#   meer), maar paste de [variables] hieronder nog wel toe - dus werd Chrome
+#   nergens meer geinstalleerd.
+# - Eerste fix (nixpacks.toml leeggemaakt, PUPPETEER_SKIP_DOWNLOAD verwijderd)
+#   loste het niet volledig op: npm's nieuwere install-scripts-beveiliging
+#   (te zien als "npm warn install-scripts ..." in de build-log) blokkeert
+#   standaard de postinstall-scripts van dependencies zoals Puppeteer - dus
+#   Puppeteers eigen Chrome-download liep niet meer vanzelf, ook niet na een
+#   schone "npm install".
 #
-# Op 2026-12-11 bleek pakbon/label-PDF-rendering plotseling stuk te lopen op
-# "Could not find Chrome (ver. ...)" - uitgezocht in de Railway build-logs:
-# Railway bouwt deze service nu via zijn nieuwere "Railpack"-builder i.p.v.
-# Nixpacks (te zien aan Settings > Build > Builder: Railpack, en aan de
-# build-log die "/mise/installs" kopieert i.p.v. een Nix-stap). Railpack leest
-# dit bestand nog gedeeltelijk (de [variables]-env-vars, dus
-# PUPPETEER_SKIP_DOWNLOAD=true werkte nog steeds), maar negeert [phases.setup]
-# nixPkgs volledig - er werd dus helemaal geen Chromium meer geïnstalleerd,
-# terwijl de download ervan wel nog steeds overgeslagen werd. server.js'
-# "which chromium" vond daardoor niets meer, en puppeteer viel terug op zijn
-# eigen (nooit gedownloade) Chrome-revisie.
-#
-# Fix: dit bestand bewust leeg/inactief gelaten (geen [phases.setup], geen
-# PUPPETEER_SKIP_DOWNLOAD meer) zodat "npm install" gewoon weer zijn eigen
-# Chromium download, zoals vóór 2026-09-25 en zoals lokale ontwikkeling al
-# die tijd al deed. Railpack installeert, zo blijkt uit dezelfde build-log,
-# toch al automatisch exact de systeemlibraries (libnss3, libgtk-3-0t64,
-# fonts-liberation, xvfb, etc.) die een gedownloade Chromium nodig heeft om te
-# draaien - dus dit zou weer moeten werken zonder verdere aanpassingen.
-# server.js's resolvePuppeteerExecutablePath() hoeft niet aangepast: zonder
-# PUPPETEER_EXECUTABLE_PATH-env-var en zonder "which chromium"-resultaat geeft
-# die gewoon "undefined" terug, en dan gebruikt puppeteer.launch() automatisch
-# zijn eigen (nu weer aanwezige) gedownloade Chromium - precies zoals lokaal.
-#
-# Kost iets meer deploytijd (de oorspronkelijke reden voor de Nix-route), maar
-# is op dit moment de simpelste betrouwbare fix. Als Railpack ooit een eigen,
-# officieel ondersteunde manier krijgt om systeempakketten toe te voegen, kan
-# dat alsnog opnieuw sneller gemaakt worden.
+# Huidige, stabiele oplossing:
+# - PUPPETEER_SKIP_DOWNLOAD=true staat weer aan, zodat Puppeteers eigen
+#   (toch geblokkeerde) postinstall-poging geen tijd/logruis kost.
+# - package.json heeft nu zelf een "postinstall"-script
+#   ("npx puppeteer browsers install chrome"). Scripts van het project zelf
+#   vallen niet onder npm's install-scripts-blokkade voor dependencies, dus
+#   dit downloadt Chrome betrouwbaar bij elke "npm install", ongeacht welke
+#   builder (Nixpacks of Railpack) Railway gebruikt.
+[variables]
+PUPPETEER_SKIP_DOWNLOAD = "true"
