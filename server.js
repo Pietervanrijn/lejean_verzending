@@ -897,6 +897,152 @@ service: service
 };
 }
 
+// --- Trunkrs: juiste tijdvak (leverdatum) meesturen ------------------------
+// Op verzoek van Pieter (11-12-2026). Tot dan toe stuurde LJ Verzending geen
+// timeSlotId mee bij POST /shipments. Trunkrs kiest in dat geval zelf "the
+// first open time slot" (letterlijk uit hun API-documentatie) - dus NIET de
+// bezorgdatum die de klant in de webshop koos. Een label dat bv. op
+// donderdag werd aangemaakt voor een order met "Zaterdag 12 december
+// (17:00-22:30)" kon daardoor op de verkeerde dag ingepland worden.
+// Nu: de bezorgdatum (+ eventueel tijdvenster) wordt uit de verzendmethode-
+// tekst gehaald (zelfde manier als parseDateFromMethod() in index.html), via
+// GET /timeslots/ worden de beschikbare Trunkrs-tijdvakken voor die postcode
+// opgehaald, en het tijdvak op die datum (en binnen dat tijdvenster) wordt
+// als timeSlotId meegestuurd. Is er geen passend tijdvak, dan wordt het label
+// NIET aangemaakt maar volgt een duidelijke foutmelding - liever dat dan
+// stilletjes een zending op een andere dag.
+const NL_MAANDEN = { januari:1, februari:2, maart:3, april:4, mei:5, juni:6, juli:7, augustus:8, september:9, oktober:10, november:11, december:12 };
+const NL_MAAND_NAMEN = ['', 'januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+
+// Datum/tijd-onderdelen in Nederlandse tijd (Railway draait in UTC).
+function amsterdamParts(date) {
+const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date);
+const get = function(t) { const p = parts.find(function(x) { return x.type === t; }); return p ? parseInt(p.value, 10) : NaN; };
+return { y: get('year'), m: get('month'), d: get('day'), min: (get('hour') % 24) * 60 + get('minute') };
+}
+
+// Haalt de gewenste bezorgdatum (+ optioneel tijdvenster) uit de
+// verzendmethode-tekst, bv. "Zaterdag 12 december (17:00-22:30)".
+function parseGewensteLevering(shippingMethod, now) {
+const tekst = String(shippingMethod || '');
+const dm = tekst.match(/(\d{1,2})\s+(januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december)/i);
+if (!dm) return null;
+const d = parseInt(dm[1], 10);
+const m = NL_MAANDEN[dm[2].toLowerCase()];
+const nu = amsterdamParts(now || new Date());
+let y = nu.y;
+// Zelfde jaarwisseling-regel als index.html: ligt de datum meer dan ~60
+// dagen in het verleden, dan is volgend jaar bedoeld.
+if ((Date.UTC(nu.y, nu.m - 1, nu.d) - Date.UTC(y, m - 1, d)) / 86400000 > 60) y += 1;
+const res = { y: y, m: m, d: d, vanMin: null, totMin: null };
+const tm = tekst.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+if (tm) {
+res.vanMin = parseInt(tm[1], 10) * 60 + parseInt(tm[2], 10);
+res.totMin = parseInt(tm[3], 10) * 60 + parseInt(tm[4], 10);
+}
+return res;
+}
+
+function formatGewenst(g) {
+const pad = function(n) { return String(n).padStart(2, '0'); };
+let t = g.d + ' ' + NL_MAAND_NAMEN[g.m] + ' ' + g.y;
+if (g.vanMin != null) t += ' (' + Math.floor(g.vanMin / 60) + ':' + pad(g.vanMin % 60) + '-' + Math.floor(g.totMin / 60) + ':' + pad(g.totMin % 60) + ')';
+return t;
+}
+
+// Korte cache per land+postcode: scheelt aanroepen bij het aanmaken van
+// meerdere labels achter elkaar (Trunkrs: max. 10 aanvragen per seconde).
+const trunkrsTimeslotCache = {};
+const TRUNKRS_TIMESLOT_CACHE_MS = 60 * 1000;
+
+async function fetchTrunkrsTimeslots(country, postalCode) {
+const key = country + '|' + postalCode;
+const hit = trunkrsTimeslotCache[key];
+if (hit && Date.now() - hit.ts < TRUNKRS_TIMESLOT_CACHE_MS) return hit.data;
+const r = await axios.get(TRUNKRS_BASE_URL + '/timeslots/', { params: { country: country, postalCode: postalCode }, headers: trunkrsHeaders() });
+const data = (r.data && Array.isArray(r.data.data)) ? r.data.data : [];
+trunkrsTimeslotCache[key] = { ts: Date.now(), data: data };
+return data;
+}
+
+// Kiest het Trunkrs-tijdvak dat bij de gewenste bezorgdatum past.
+// Resultaat: { timeSlotId, slot, gewenst } of { error, gewenst }, of
+// { timeSlotId: null } als de verzendmethode geen datum bevat (dan blijft
+// het oude gedrag: Trunkrs kiest zelf).
+async function kiesTrunkrsTijdvak(order, shippingMethod) {
+const gewenst = parseGewensteLevering(shippingMethod, new Date());
+if (!gewenst) return { timeSlotId: null, gewenst: null };
+const country = String((order.addressShippingCountry && (order.addressShippingCountry.code || order.addressShippingCountry.code3)) || 'NL').toUpperCase().slice(0, 2);
+const postalCode = String(order.addressShippingZipcode || '').replace(/\s+/g, '').toUpperCase();
+if (!postalCode) return { error: 'Geen postcode bij deze order - kan geen Trunkrs-tijdvak opzoeken.', gewenst: gewenst };
+let slots;
+try {
+slots = await fetchTrunkrsTimeslots(country, postalCode);
+} catch (e) {
+const detail = e.response ? JSON.stringify(e.response.data) : e.message;
+return { error: 'Kon de Trunkrs-tijdvakken niet ophalen (' + detail + '). Label niet aangemaakt, zodat het niet op een verkeerde dag wordt ingepland - probeer het zo opnieuw.', gewenst: gewenst };
+}
+const nu = Date.now();
+const opDag = slots.filter(function(s) {
+if (!s || s.id == null || !s.deliveryWindow || !s.deliveryWindow.start) return false;
+const cut = s.cutOffTime ? Date.parse(s.cutOffTime) : NaN;
+if (!isNaN(cut) && cut < nu) return false; // aanmeldtijd voor dit tijdvak al verstreken
+const st = amsterdamParts(new Date(s.deliveryWindow.start));
+return st.y === gewenst.y && st.m === gewenst.m && st.d === gewenst.d;
+});
+let kandidaten = opDag;
+if (gewenst.vanMin != null) {
+// Alleen tijdvakken die overlappen met het gekozen tijdvenster (bv. avond
+// 17:00-22:30 mag niet op een dagtijdvak terechtkomen).
+kandidaten = opDag.filter(function(s) {
+const a = amsterdamParts(new Date(s.deliveryWindow.start)).min;
+const b = s.deliveryWindow.end ? amsterdamParts(new Date(s.deliveryWindow.end)).min : a;
+return a < gewenst.totMin && b > gewenst.vanMin;
+});
+kandidaten.sort(function(x, y2) {
+return Math.abs(amsterdamParts(new Date(x.deliveryWindow.start)).min - gewenst.vanMin) - Math.abs(amsterdamParts(new Date(y2.deliveryWindow.start)).min - gewenst.vanMin);
+});
+} else {
+kandidaten.sort(function(x, y2) { return Date.parse(x.deliveryWindow.start) - Date.parse(y2.deliveryWindow.start); });
+}
+if (!kandidaten.length) {
+const beschikbaar = slots.filter(function(s) {
+if (!s || !s.deliveryWindow || !s.deliveryWindow.start) return false;
+const cut = s.cutOffTime ? Date.parse(s.cutOffTime) : NaN;
+return isNaN(cut) || cut >= nu;
+}).slice(0, 6).map(function(s) {
+return new Date(s.deliveryWindow.start).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+});
+return {
+error: 'Geen Trunkrs-tijdvak beschikbaar voor de gewenste bezorgdatum ' + formatGewenst(gewenst) + ' (postcode ' + postalCode + '). Label NIET aangemaakt.' +
+(beschikbaar.length ? ' Beschikbare tijdvakken bij Trunkrs: ' + beschikbaar.join(', ') + '.' : ' Trunkrs geeft voor deze postcode op dit moment geen tijdvakken terug.') +
+' Is de aanmeldtijd voor die dag al verstreken, of is de datum te ver vooruit? Pas zo nodig de verzendmethode aan via "Bewerk order".',
+gewenst: gewenst
+};
+}
+return { timeSlotId: kandidaten[0].id, slot: kandidaten[0], gewenst: gewenst };
+}
+
+// Controle-endpoint: welke tijdvakken geeft Trunkrs voor een postcode?
+// (alleen lezen, achter dezelfde inlog als de rest van de app). Handig om
+// te zien hoe ver vooruit Trunkrs tijdvakken aanbiedt, bv.
+// /api/trunkrs/timeslots?postcode=2264AB&country=NL
+app.get('/api/trunkrs/timeslots', async (req, res) => {
+if (!TRUNKRS_API_KEY) return res.status(503).json({ error: 'TRUNKRS_API_KEY is niet ingesteld (Railway env var).' });
+const postalCode = String(req.query.postcode || '').replace(/\s+/g, '').toUpperCase();
+const country = String(req.query.country || 'NL').toUpperCase().slice(0, 2);
+if (!postalCode) return res.status(400).json({ error: 'postcode verplicht, bv. ?postcode=2264AB' });
+try {
+const slots = await fetchTrunkrsTimeslots(country, postalCode);
+const fmt = function(iso) { return iso ? new Date(iso).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null; };
+res.json({ country: country, postalCode: postalCode, aantal: slots.length, tijdvakken: slots.map(function(s) {
+return { id: s.id, aanmeldenUiterlijk: fmt(s.cutOffTime), van: fmt(s.deliveryWindow && s.deliveryWindow.start), tot: fmt(s.deliveryWindow && s.deliveryWindow.end) };
+}) });
+} catch (e) {
+res.status(502).json({ error: e.response ? JSON.stringify(e.response.data) : e.message });
+}
+});
+
 app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
 
 // Korte gedeelde cache + samenvoeging van gelijktijdige aanvragen: als
@@ -1255,6 +1401,14 @@ const persistedService = typeof order._frozenOverride === 'boolean'
 const service = (serviceOverride === 'SAME_DAY' || serviceOverride === 'SAME_DAY_FROZEN_FOOD') ? serviceOverride : (persistedService || autoService);
 const payload = buildTrunkrsShipmentPayload(order, products, service);
 
+// Juiste Trunkrs-tijdvak voor de gewenste bezorgdatum meesturen (zie
+// kiesTrunkrsTijdvak hierboven). Geen passend tijdvak = geen label.
+const tijdvak = await kiesTrunkrsTijdvak(order, shipInfoForLabel.shippingMethod);
+if (tijdvak.error) {
+return res.status(422).json({ error: tijdvak.error, gewensteLevering: tijdvak.gewenst ? formatGewenst(tijdvak.gewenst) : null });
+}
+if (tijdvak.timeSlotId != null) payload.timeSlotId = tijdvak.timeSlotId;
+
 const trunkrsRes = await axios.post(TRUNKRS_BASE_URL + '/shipments', payload, { headers: trunkrsHeaders() });
 const shipment = trunkrsRes.data.data && trunkrsRes.data.data[0] ? trunkrsRes.data.data[0] : trunkrsRes.data.data;
 
@@ -1276,6 +1430,11 @@ state: shipment.state,
 // buildTrunkrsShipmentPayload) - los opgeslagen zodat het ook later nog
 // getoond kan worden (labeldetails), niet alleen ten tijde van aanmaken.
 weightKg: payload.parcel[0].weight.value,
+// Gewenste bezorgdatum (uit de verzendmethode) + het tijdvak dat we
+// daadwerkelijk bij Trunkrs hebben geboekt - voor latere controle.
+gewensteLevering: tijdvak.gewenst ? formatGewenst(tijdvak.gewenst) : null,
+timeSlotId: payload.timeSlotId != null ? payload.timeSlotId : null,
+timeSlot: shipment.timeSlot || (tijdvak.slot ? { id: tijdvak.slot.id, cutOffTime: tijdvak.slot.cutOffTime, deliveryWindow: tijdvak.slot.deliveryWindow } : null),
 printedBy: null,
 printedAt: null,
 cancelledAt: null,
@@ -1323,6 +1482,9 @@ service: service,
 autoService: autoService,
 state: shipment.state,
 weightKg: trunkrsLabelsStore[orderKey].weightKg,
+gewensteLevering: trunkrsLabelsStore[orderKey].gewensteLevering,
+timeSlotId: trunkrsLabelsStore[orderKey].timeSlotId,
+timeSlot: trunkrsLabelsStore[orderKey].timeSlot,
 createdAt: nowIso,
 lightspeedSync: lightspeedSync.ok,
 lightspeedSyncError: lightspeedSync.ok ? null : lightspeedSync.error
