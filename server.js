@@ -809,8 +809,23 @@ cleanupOldGeannuleerdOrders();
 setInterval(cleanupOldGeannuleerdOrders, 24 * 60 * 60 * 1000);
 
 const orderProductsSummaryFailureCache = new Map(); // orderId -> tijdstip (ms) van laatste mislukte poging
-async function fetchOrderProductsSummary(orderId) {
-if (orderProductsSummaryCache.has(orderId)) return orderProductsSummaryCache.get(orderId);
+// Volledige artikelenlijst (titel, SKU, aantal - nodig voor de pakbon), apart
+// van orderProductsSummaryCache hieronder (die alleen een samenvatting
+// bewaart). Eenmaal gevuld (via enrichOrders() bij het tonen van de
+// orderlijst, OF via een printopdracht) wordt een order nooit meer opnieuw
+// bij Lightspeed opgevraagd - de artikelen van een geplaatste order
+// veranderen nooit meer. Toegevoegd 11-12-2026 n.a.v. ORD87062: het printen
+// van een pakbon deed hiervoor altijd een eigen, volledig ongecachte
+// Lightspeed-aanroep (zie /api/orders/:id/products hieronder) en werd zo
+// alsnog slachtoffer van de 429's tijdens de periodieke achterhaal-ronde
+// (zie extraOrdersCache hierboven) - ook al had enrichOrders() de artikelen
+// van diezelfde order vlak daarvoor al succesvol opgehaald en weggegooid
+// (er werd alleen itemCount/quantityOrdered bewaard, niet de artikelen
+// zelf).
+const orderProductsRawCache = new Map(); // orderId (als string) -> artikelenlijst
+async function fetchOrderProductsRaw(orderId) {
+const key = String(orderId);
+if (orderProductsRawCache.has(key)) return orderProductsRawCache.get(key);
 // Zelfde afkoelperiode-aanpak als orderDetailFailureCache hierboven: zonder
 // dit sloeg enrichOrders() (via mapWithConcurrency) bij een rate limit de
 // opslag van het resultaat bewust over "zodat een volgende poll het alsnog
@@ -819,24 +834,31 @@ if (orderProductsSummaryCache.has(orderId)) return orderProductsSummaryCache.get
 // opnieuw, wat Lightspeed's rate limit net zo min liet herstellen als het
 // probleem hierboven. Ontdekt 11-12-2026 toen dit NA de orderDetail-fix
 // alsnog de rate limit bleef volpompen.
-const lastFailure = orderProductsSummaryFailureCache.get(orderId);
+const lastFailure = orderProductsSummaryFailureCache.get(key);
 if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) {
-return { itemCount: null, quantityOrdered: null };
+return null;
 }
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + orderId + '/products.json', { headers: apiHeaders() });
 const products = r.data.orderProducts || r.data.products || [];
+orderProductsRawCache.set(key, products);
+orderProductsSummaryFailureCache.delete(key);
+return products;
+} catch(e) {
+orderProductsSummaryFailureCache.set(key, Date.now());
+console.error('fetchOrderProductsSummary error:', e.message);
+return null;
+}
+}
+async function fetchOrderProductsSummary(orderId) {
+if (orderProductsSummaryCache.has(orderId)) return orderProductsSummaryCache.get(orderId);
+const products = await fetchOrderProductsRaw(orderId);
+if (products === null) return { itemCount: null, quantityOrdered: null };
 const itemCount = products.length;
 const quantityOrdered = products.reduce(function(s,p){ return s + (p.quantityOrdered || 0); }, 0);
 const result = { itemCount: itemCount, quantityOrdered: quantityOrdered };
 orderProductsSummaryCache.set(orderId, result);
-orderProductsSummaryFailureCache.delete(orderId);
 return result;
-} catch(e) {
-orderProductsSummaryFailureCache.set(orderId, Date.now());
-console.error('fetchOrderProductsSummary error:', e.message);
-return { itemCount: null, quantityOrdered: null };
-}
 }
 
 async function enrichOrders(orders) {
@@ -1208,9 +1230,12 @@ res.status(500).json({ error: e.message });
 
 app.get('/api/orders/:id/products', async (req, res) => {
 try {
-const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + req.params.id + '/products.json', { headers: apiHeaders() });
-const products = r.data.orderProducts || r.data.products || [];
-res.json({ products, raw: Object.keys(r.data) });
+// Hergebruikt dezelfde cache/aanroep als enrichOrders() (zie
+// fetchOrderProductsRaw hierboven) i.p.v. een eigen ongecachte
+// Lightspeed-aanroep - zie uitleg bij orderProductsRawCache.
+const products = await fetchOrderProductsRaw(req.params.id);
+if (products === null) return res.status(503).json({ error: 'Lightspeed rate limit - probeer over een paar seconden opnieuw' });
+res.json({ products });
 } catch(e) {
 console.error('order products error:', e.message);
 res.status(500).json({ error: e.message });
