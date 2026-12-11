@@ -766,8 +766,21 @@ if (timestampsChanged) saveGeannuleerdAt(geannuleerdAtStore);
 cleanupOldGeannuleerdOrders();
 setInterval(cleanupOldGeannuleerdOrders, 24 * 60 * 60 * 1000);
 
+const orderProductsSummaryFailureCache = new Map(); // orderId -> tijdstip (ms) van laatste mislukte poging
 async function fetchOrderProductsSummary(orderId) {
 if (orderProductsSummaryCache.has(orderId)) return orderProductsSummaryCache.get(orderId);
+// Zelfde afkoelperiode-aanpak als orderDetailFailureCache hierboven: zonder
+// dit sloeg enrichOrders() (via mapWithConcurrency) bij een rate limit de
+// opslag van het resultaat bewust over "zodat een volgende poll het alsnog
+// kon proberen" - maar bij een grote gelijktijdige 429-golf (zie
+// orderDetailFailureCache) betekende dat ALLE orders iedere 10-30 seconden
+// opnieuw, wat Lightspeed's rate limit net zo min liet herstellen als het
+// probleem hierboven. Ontdekt 11-12-2026 toen dit NA de orderDetail-fix
+// alsnog de rate limit bleef volpompen.
+const lastFailure = orderProductsSummaryFailureCache.get(orderId);
+if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) {
+return { itemCount: null, quantityOrdered: null };
+}
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + orderId + '/products.json', { headers: apiHeaders() });
 const products = r.data.orderProducts || r.data.products || [];
@@ -775,11 +788,11 @@ const itemCount = products.length;
 const quantityOrdered = products.reduce(function(s,p){ return s + (p.quantityOrdered || 0); }, 0);
 const result = { itemCount: itemCount, quantityOrdered: quantityOrdered };
 orderProductsSummaryCache.set(orderId, result);
+orderProductsSummaryFailureCache.delete(orderId);
 return result;
 } catch(e) {
+orderProductsSummaryFailureCache.set(orderId, Date.now());
 console.error('fetchOrderProductsSummary error:', e.message);
-// Bewust NIET cachen: bij een tijdelijke fout (bv. 429) mag een
-// volgende poll het alsnog opnieuw proberen i.p.v. voorgoed "null" te tonen.
 return { itemCount: null, quantityOrdered: null };
 }
 }
