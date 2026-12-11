@@ -658,14 +658,30 @@ if (idMapChanged) saveOrderIdMap(orderIdMapStore);
 // of 'geannuleerd' gemarkeerd staan, of waarvoor een Trunkrs-label bestaat,
 // halen we daarom hieronder alsnog gericht op via hun bekende order-id.
 const now = Date.now();
-let extra;
-if ((now - extraOrdersCache.ts) < EXTRA_ORDERS_CACHE_MS) {
-extra = extraOrdersCache.data;
-} else {
-extra = await fetchLocallyTrackedMissingOrders(all);
-extraOrdersCache = { data: extra, ts: Date.now() };
+if ((now - extraOrdersCache.ts) >= EXTRA_ORDERS_CACHE_MS) {
+// Aanvullende fix 11-12-2026 (vervolg op extraOrdersCache hierboven): het
+// cachen van de RUWE historische orderdata loste de volledige-backlog-
+// storm op fetchLocallyTrackedMissingOrders() op, maar enrichOrders()
+// (hieronder, haalt per order de artikel-samenvatting op via
+// fetchOrderProductsSummary()) werd in de /api/orders-route nog altijd op
+// de VOLLEDIGE lijst (nieuw + historisch) aangeroepen, bij IEDERE poll -
+// dus de 5000+ historische orders werden hun artikel-samenvatting nog
+// steeds elke 60s opnieuw geprobeerd op te halen zodra hun eigen 5-minuten
+// afkoelperiode (orderProductsSummaryFailureCache) verlopen was. Gezien
+// 11-12-2026: dit bleef Lightspeed's rate limit net zo verzadigd houden,
+// waardoor zelfs de 2 kleine aanvragen voor NIEUWE orders hierboven af en
+// toe weer 429 terugkregen en "Inkomende orders" opnieuw leeg leek terwijl
+// er wel degelijk orders klaarstonden. Oplossing: het historische deel nu
+// ook meteen VERRIJKT cachen (samen met de ruwe data), zodat
+// fetchOrderProductsSummary() voor die 5000+ orders ook nog maar hooguit
+// eens per 5 minuten wordt geprobeerd i.p.v. elke poll. Alleen de nieuwe
+// binnenkomende orders (klein aantal) worden straks in de route hieronder
+// nog los en vers verrijkt.
+const extraRaw = await fetchLocallyTrackedMissingOrders(all);
+const extraEnriched = await enrichOrders(extraRaw);
+extraOrdersCache = { data: extraEnriched, ts: Date.now() };
 }
-return all.concat(extra);
+return { primary: all, extra: extraOrdersCache.data };
 }
 
 async function fetchLocallyTrackedMissingOrders(alreadyFetched) {
@@ -1122,8 +1138,14 @@ return res.json(ordersResultCache.data);
 }
 if (!ordersFetchInFlight) {
 ordersFetchInFlight = (async () => {
-const orders = await fetchOrders();
-const enriched = await enrichOrders(orders);
+const { primary, extra } = await fetchOrders();
+// Alleen de nieuwe/binnenkomende orders (primary) hier vers verrijken -
+// extra (het historische deel) is al verrijkt en gecached door
+// fetchOrders() hierboven (zie extraOrdersCache), en wordt hier dus
+// bewust NIET nogmaals door enrichOrders()/fetchOrderProductsSummary()
+// gehaald.
+const enrichedPrimary = await enrichOrders(primary);
+const enriched = enrichedPrimary.concat(extra);
 const methods = [...new Set(enriched.map(o => o._shippingMethod).filter(Boolean))].sort();
 const payload = { orders: enriched, total: enriched.length, shippingMethods: methods };
 ordersResultCache = { data: payload, ts: Date.now() };
