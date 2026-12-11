@@ -378,6 +378,28 @@ try { fs.writeFileSync(GEANNULEERD_AT_FILE, JSON.stringify(data)); } catch(e) { 
 let geannuleerdAtStore = loadGeannuleerdAt();
 if (migrateOrdPrefixedKeys(geannuleerdAtStore, 'geannuleerd-at')) saveGeannuleerdAt(geannuleerdAtStore);
 
+// Onthoudt WANNEER een order voor het eerst op "verzonden" is gezet
+// (ordernummer -> ISO-tijdstip). Nodig om fetchLocallyTrackedMissingOrders()
+// hieronder (RETENTION_DAYS_VERZONDEN) de 14-dagen-grens betrouwbaar te
+// kunnen toepassen op ALLE verzonden orders - niet alleen de orders die
+// toevallig nog een trunkrsLabelsStore-entry met createdAt hebben (bv.
+// Chill-Bill/PostNL/afhaal-orders hebben vaak geen Trunkrs-label). Zonder
+// deze store was er voor zo'n order geen enkel signaal om hem ooit als "oud"
+// te herkennen, waardoor de historische achterstand
+// (fetchLocallyTrackedMissingOrders) onbegrensd bleef doorgroeien - ontdekt
+// 11-12-2026 (~1700 bijgehouden orders, 2 maanden oud i.p.v. de bedoelde 14
+// dagen), wat de periodieke achterhaal-ronde (zie extraOrdersCache) elke
+// keer meerdere minuten liet duren.
+const VERZONDEN_AT_FILE = DATA_DIR + '/verzonden-at.json';
+function loadVerzondenAt() {
+try { return JSON.parse(fs.readFileSync(VERZONDEN_AT_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveVerzondenAt(data) {
+try { fs.writeFileSync(VERZONDEN_AT_FILE, JSON.stringify(data)); } catch(e) { console.error('saveVerzondenAt error:', e.message); }
+}
+let verzondenAtStore = loadVerzondenAt();
+if (migrateOrdPrefixedKeys(verzondenAtStore, 'verzonden-at')) saveVerzondenAt(verzondenAtStore);
+
 // Medewerkers (naam -> PIN) voor de Pack & Go PIN-check, beheerd via het
 // instellingenpaneel (rechter zijbalk) i.p.v. een Railway env var die elke
 // keer handmatig aangepast moet worden. Backwards compatible: als er nog
@@ -719,8 +741,18 @@ for (const num of trackedNumbers) {
 if (present.has(num)) continue;
 const statusForNum = orderStatusStore[num];
 const labelForNum = trunkrsLabelsStore[num];
-if (statusForNum === 'verzonden' && labelForNum && labelForNum.createdAt) {
-if (new Date(labelForNum.createdAt).getTime() < retentionCutoffMs) continue;
+if (statusForNum === 'verzonden') {
+// Leeftijd bepalen: liefst het label-moment (bestaat voor zo goed als alle
+// via Trunkrs verzonden orders), anders het moment waarop de order zelf
+// voor het eerst op "verzonden" is gezet (verzondenAtStore hierboven -
+// dekt Chill-Bill/PostNL/afhaal-orders zonder label). Een order zonder
+// BEIDE signalen is per definitie van vóór deze fix (11-12-2026) en kan
+// niet betrouwbaar als "recent" aangemerkt worden - die behandelen we,
+// net als cleanupOldGeannuleerdOrders() voor geannuleerde orders zonder
+// bekend moment, als (eenmalig) te oud, zodat de achterstand niet langer
+// onbegrensd blijft groeien.
+const verzondenAt = (labelForNum && labelForNum.createdAt) || verzondenAtStore[num];
+if (!verzondenAt || new Date(verzondenAt).getTime() < retentionCutoffMs) continue;
 }
 const id = (trunkrsLabelsStore[num] && trunkrsLabelsStore[num].orderId) || orderIdMapStore[num];
 if (!id) {
@@ -1275,9 +1307,13 @@ orderStatusStore[key] = status;
 // kunnen worden - niet alleen orders die via de Trunkrs-annuleerknop
 // geannuleerd zijn.
 if (status === 'geannuleerd') geannuleerdAtStore[key] = nowIso;
+// Zie verzondenAtStore hierboven - nodig zodat ook HANDMATIG op "verzonden"
+// gezette orders (zonder Trunkrs-label) na 14 dagen kunnen afvallen.
+if (status === 'verzonden') verzondenAtStore[key] = nowIso;
 });
 saveOrderStatus(orderStatusStore);
 if (status === 'geannuleerd') saveGeannuleerdAt(geannuleerdAtStore);
+if (status === 'verzonden') saveVerzondenAt(verzondenAtStore);
 res.json({ ok: true, orderStatus: orderStatusStore });
 });
 
@@ -2694,6 +2730,9 @@ entry.deliveredAt = new Date().toISOString();
 if (code && TRUNKRS_WAREHOUSE_SCAN_OR_LATER_CODES.indexOf(code) !== -1 &&
 orderStatusStore[key] !== 'geannuleerd' && orderStatusStore[key] !== 'verzonden') {
 orderStatusStore[key] = 'verzonden';
+// Zie verzondenAtStore hierboven - dit is het automatische (Trunkrs-scan)
+// pad, naast de handmatige statuswissel in /api/order-status hieronder.
+verzondenAtStore[key] = new Date().toISOString();
 orderStatusChanged = true;
 }
 } catch (e) {
@@ -2702,7 +2741,7 @@ console.error('refresh-statuses: status ophalen mislukt voor ' + key + ':', e.re
 }
 });
 saveTrunkrsLabels(trunkrsLabelsStore);
-if (orderStatusChanged) saveOrderStatus(orderStatusStore);
+if (orderStatusChanged) { saveOrderStatus(orderStatusStore); saveVerzondenAt(verzondenAtStore); }
 res.json({ labels: trunkrsLabelsStore, orderStatus: orderStatusStore });
 } catch (e) {
 res.status(500).json({ error: 'Statussen ophalen mislukt: ' + e.message });
