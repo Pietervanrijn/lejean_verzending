@@ -642,11 +642,22 @@ const ORDER_DETAIL_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 let extraOrdersCache = { data: [], ts: 0 };
 const EXTRA_ORDERS_CACHE_MS = 5 * 60 * 1000;
 
+// Laatst succesvol opgehaalde lijst per status, als vangnet voor een
+// mislukte aanroep hieronder (zie primaryOrdersCache verderop) - voorkomt
+// dat "Inkomende orders"/"Klaar voor afhalen" stil leeg leek te worden bij
+// een voorbijgaande Lightspeed-429, los van hoe groot de historische
+// achterstand is (gemeld door Pieter, 11-12-2026, ook na het terugbrengen
+// van die achterstand naar 14 dagen: de periodieke achterhaal-ronde kan nog
+// altijd kort overlappen met deze kleine aanvraag, en zonder vangnet werd
+// het resultaat dan stilletjes leeg i.p.v. de laatst bekende orders te
+// tonen).
+let primaryOrdersCache = { processing_awaiting_shipment: [], processing_awaiting_pickup: [] };
+
 async function fetchOrders() {
 const statuses = ['processing_awaiting_shipment', 'processing_awaiting_pickup'];
 let all = [];
 for (const status of statuses) {
-let page = 1, more = true;
+let page = 1, more = true, statusOrders = [], failed = false;
 while (more) {
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders.json', {
@@ -654,11 +665,18 @@ headers: apiHeaders(),
 params: { status: status, limit: 250, page }
 });
 const orders = r.data.orders || [];
-all = all.concat(orders);
+statusOrders = statusOrders.concat(orders);
 more = orders.length >= 250;
 page++;
-} catch(e) { console.error('fetchOrders error (status ' + status + '):', e.message); more = false; }
+} catch(e) { console.error('fetchOrders error (status ' + status + '):', e.message); more = false; failed = true; }
 }
+if (failed) {
+statusOrders = primaryOrdersCache[status];
+console.error('fetchOrders: val terug op laatst bekende ' + status + '-lijst (' + statusOrders.length + ' orders) na mislukte aanroep.');
+} else {
+primaryOrdersCache[status] = statusOrders;
+}
+all = all.concat(statusOrders);
 }
 
 // Onthoud ordernummer -> order-id voor alles wat we nu zien, zodat we
