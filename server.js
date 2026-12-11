@@ -582,6 +582,24 @@ async function mapWithConcurrency(items, limit, fn) {
 // herstarten leegt deze cache.
 const orderProductsSummaryCache = new Map(); // orderId -> {itemCount, quantityOrdered}
 const orderDetailCache = new Map(); // orderId -> volledig order-object van Lightspeed
+// Ontdekt 11-12-2026: zodra fetchLocallyTrackedMissingOrders() hieronder voor
+// ook maar 1 order een 429 (rate limit) van Lightspeed terugkreeg, werd die
+// order NIET gecached (expres, zie verderop) en dus bij de ALLERVOLGENDE
+// /api/orders-aanroep (10s later, zie ORDERS_CACHE_MS) gewoon opnieuw
+// geprobeerd - samen met de rest van de (soms 800+ orders tellende) 14-dagen-
+// backlog. Bij een koude start (herstart/nieuwe deploy, caches leeg) of een
+// tijdelijke Lightspeed-storing faalde daardoor in 1x de HELE backlog, wat
+// Lightspeed's rate limit continu bezet hield - met als gevolg dat ook de
+// aanvraag voor NIEUWE binnenkomende orders (fetchOrders() hierboven) telkens
+// op diezelfde 429 stuitte. Zonder afkoelperiode herhaalde dit zich elke
+// 10-30 seconden opnieuw, oneindig, zonder dat het ooit kon herstellen (zie
+// Pieter's melding "de app laadt nog steeds geen nieuwe orders in").
+// Oplossing: mislukte opzoekingen hier nu ook cachen, maar met een korte
+// afkoelperiode i.p.v. voorgoed - zodat een falende order niet bij iedere
+// losse poll opnieuw wordt geprobeerd, maar de Lightspeed rate limit ook echt
+// de kans krijgt om te herstellen.
+const orderDetailFailureCache = new Map(); // orderId -> tijdstip (ms) van laatste mislukte poging
+const ORDER_DETAIL_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 
 async function fetchOrders() {
 const statuses = ['processing_awaiting_shipment', 'processing_awaiting_pickup'];
@@ -672,10 +690,13 @@ console.error('fetchLocallyTrackedMissingOrders: geen bekend order-id voor order
 continue;
 }
 if (orderDetailCache.has(id)) { extra.push(orderDetailCache.get(id)); continue; }
+const lastFailure = orderDetailFailureCache.get(id);
+if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) continue;
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + id + '.json', { headers: apiHeaders() });
-if (r.data.order) { orderDetailCache.set(id, r.data.order); extra.push(r.data.order); }
+if (r.data.order) { orderDetailCache.set(id, r.data.order); orderDetailFailureCache.delete(id); extra.push(r.data.order); }
 } catch(e) {
+orderDetailFailureCache.set(id, Date.now());
 console.error('fetchLocallyTrackedMissingOrders error voor order ' + num + ' (id ' + id + '):', e.message);
 }
 }
