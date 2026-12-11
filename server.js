@@ -600,6 +600,25 @@ const orderDetailCache = new Map(); // orderId -> volledig order-object van Ligh
 // de kans krijgt om te herstellen.
 const orderDetailFailureCache = new Map(); // orderId -> tijdstip (ms) van laatste mislukte poging
 const ORDER_DETAIL_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+// Aanvullende fix 11-12-2026: bovenstaande afkoelperiode voorkwam dat EEN
+// falende order bij iedere poll opnieuw geprobeerd werd, maar loste de kern
+// niet op. index.html ververst elke 60s (AUTO_REFRESH_MS), en zodra de 10s-
+// cache van /api/orders (ORDERS_CACHE_MS) verlopen is, draait
+// fetchLocallyTrackedMissingOrders() hieronder gewoon de HELE lokale
+// backlog (op dit moment 5000+ orders) opnieuw door. Bij een verzadigde
+// Lightspeed rate limit duurt zo'n volledige ronde zelf al enkele minuten -
+// dus zodra die klaar is, start de eerstvolgende poll meteen een identieke
+// nieuwe ronde. Per-order afkoelperiodes zijn dan allang verlopen tegen de
+// tijd dat de volgende ronde er weer langskomt, en de 429-storm houdt
+// zichzelf zo in stand (gezien 11-12-2026: ononderbroken fetchLocally-
+// TrackedMissingOrders-fouten, ook na de afkoelperiode hierboven).
+// Oplossing: het resultaat van fetchLocallyTrackedMissingOrders() zelf nu
+// ook cachen, los van de 10s-cache voor nieuwe orders - zodat deze zware
+// historische achterhaal-ronde hooguit eens per 5 minuten draait, ongeacht
+// hoe vaak er ververst wordt. Nieuwe binnenkomende orders (het eerste deel
+// van fetchOrders() hieronder) blijven gewoon elke keer vers opgehaald.
+let extraOrdersCache = { data: [], ts: 0 };
+const EXTRA_ORDERS_CACHE_MS = 5 * 60 * 1000;
 
 async function fetchOrders() {
 const statuses = ['processing_awaiting_shipment', 'processing_awaiting_pickup'];
@@ -638,7 +657,14 @@ if (idMapChanged) saveOrderIdMap(orderIdMapStore);
 // zichtbaar zou moeten blijven. Orders die lokaal als 'label', 'verzonden'
 // of 'geannuleerd' gemarkeerd staan, of waarvoor een Trunkrs-label bestaat,
 // halen we daarom hieronder alsnog gericht op via hun bekende order-id.
-const extra = await fetchLocallyTrackedMissingOrders(all);
+const now = Date.now();
+let extra;
+if ((now - extraOrdersCache.ts) < EXTRA_ORDERS_CACHE_MS) {
+extra = extraOrdersCache.data;
+} else {
+extra = await fetchLocallyTrackedMissingOrders(all);
+extraOrdersCache = { data: extra, ts: Date.now() };
+}
 return all.concat(extra);
 }
 
