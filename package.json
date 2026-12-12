@@ -1,11 +1,10 @@
 {
     "name": "lejean_verzending",
-    "version": "1.0.8",
+    "version": "1.0.9",
     "description": "LJ Verzending - Lightspeed orders app voor het beheren en verzendklaar maken van bestellingen",
     "main": "server.js",
     "scripts": {
-        "start": "node server.js",
-        "postinstall": "rm -rf $PUPPETEER_CACHE_DIR; i=1; while [ $i -le 3 ]; do npx puppeteer browsers install chrome > /tmp/pptr_$i.log 2>&1; rc=$?; echo \"=== npx exitcode (poging $i): $rc ===\"; cat /tmp/pptr_$i.log; if find $PUPPETEER_CACHE_DIR -name chrome -type f 2>/dev/null | grep -q .; then break; fi; echo \"Poging $i: Chrome-executable ontbreekt na install, nieuwe poging...\"; rm -rf $PUPPETEER_CACHE_DIR; i=$((i+1)); done; echo \"--- Puppeteer cache dir ($PUPPETEER_CACHE_DIR) na install: ---\"; find $PUPPETEER_CACHE_DIR -maxdepth 5 2>&1 || echo \"(map bestaat niet)\"; find $PUPPETEER_CACHE_DIR -name chrome -type f 2>/dev/null | grep -q . || (echo \"FATAAL: Chrome-executable ontbreekt na 3 installatiepogingen - build mislukt.\" && exit 1)"
+        "start": "node server.js"
     },
     "dependencies": {
         "axios": "^1.6.0",
