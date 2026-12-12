@@ -1,11 +1,11 @@
 {
     "name": "lejean_verzending",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "description": "LJ Verzending - Lightspeed orders app voor het beheren en verzendklaar maken van bestellingen",
     "main": "server.js",
     "scripts": {
         "start": "node server.js",
-        "postinstall": "rm -rf /root/.cache/puppeteer && npx puppeteer browsers install chrome"
+        "postinstall": "rm -rf \"$PUPPETEER_CACHE_DIR\"; npx puppeteer browsers install chrome; echo \"--- Puppeteer cache dir ($PUPPETEER_CACHE_DIR) na install: ---\"; find \"$PUPPETEER_CACHE_DIR\" -maxdepth 4 2>&1 || echo \"(map bestaat niet - installatie is mislukt)\""
     },
     "dependencies": {
         "axios": "^1.6.0",
