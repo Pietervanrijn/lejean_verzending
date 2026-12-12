@@ -44,12 +44,5 @@
 #   (met node_modules) wordt wel altijd vers gekopieerd, "/root/.cache" dus
 #   niet betrouwbaar.
 #
-# Huidige, werkende oplossing:
-# - PUPPETEER_CACHE_DIR wijst Puppeteer's browser-cache om naar
-#   "/app/.cache/puppeteer" (zie [variables] hieronder), binnen "/app" dus
-#   wel altijd vers meegekopieerd naar de Deploy-image. Puppeteer gebruikt
-#   deze env var zowel bij "npx puppeteer browsers install chrome" (build)
-#   als bij het opstarten van de browser (runtime), dus installatie- en
-#   opstart-locatie blijven gelijk.
-[variables]
-PUPPETEER_CACHE_DIR = "/app/.cache/puppeteer"
+# Vierde fix (postinstall gebruikt $PUPPETEER_CACHE_DIR [left out to save space] stellingen
+#   hierboven; er is bewust geen [variables]-blok meer in nixpacks.toml.
