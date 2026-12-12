@@ -754,6 +754,19 @@ extraOrdersCache = { data: extraEnriched, ts: Date.now() };
 return { primary: all, extra: extraOrdersCache.data };
 }
 
+// Ontdekt 12-12-2026 (vervolg): de for-loop hieronder deed GEEN enkele
+// pauze tussen aanvragen - bij een verzadigde Lightspeed rate limit (429)
+// ging hij gewoon non-stop door met de volgende order, honderden aanvragen
+// per minuut, zonder Lightspeed ooit de kans te geven te herstellen (gezien
+// 12-12-2026: na de deploy van de caches hierboven liep deze ronde continu
+// door, 100% 429, zonder ooit te herstellen). Oplossing: bij de EERSTE 429
+// in een ronde meteen pauzeren en de rest van de backlog deze ronde gewoon
+// overslaan (ze blijven "nog niet opgehaald" en worden bij de eerstvolgende
+// ronde - over 5 minuten, zie EXTRA_ORDERS_CACHE_MS - opnieuw geprobeerd)
+// i.p.v. door te blijven hameren op een rate limit die toch al verzadigd is.
+let lightspeedRateLimitCooldownUntil = 0;
+const LIGHTSPEED_RATE_LIMIT_COOLDOWN_MS = 15 * 1000;
+
 async function fetchLocallyTrackedMissingOrders(alreadyFetched) {
 // bareOrderNumberKey hier ook: orderStatusStore/trunkrsLabelsStore zijn kaal
 // gesleuteld, dus zonder normalisatie zou een order met een al "ORD"-bevattend
@@ -814,12 +827,19 @@ continue;
 if (orderDetailCache.has(id)) { extra.push(orderDetailCache.get(id)); continue; }
 const lastFailure = orderDetailFailureCache.get(id);
 if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) continue;
+if (Date.now() < lightspeedRateLimitCooldownUntil) continue;
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + id + '.json', { headers: apiHeaders() });
 if (r.data.order) { orderDetailCache.set(id, r.data.order); orderDetailFailureCache.delete(id); orderDetailCacheDirty = true; extra.push(r.data.order); }
 } catch(e) {
 orderDetailFailureCache.set(id, Date.now());
+const is429 = e.response && e.response.status === 429;
+if (is429 && Date.now() >= lightspeedRateLimitCooldownUntil) {
+lightspeedRateLimitCooldownUntil = Date.now() + LIGHTSPEED_RATE_LIMIT_COOLDOWN_MS;
+console.error('fetchLocallyTrackedMissingOrders: Lightspeed rate limit (429) geraakt bij order ' + num + ' - pauzeer ' + (LIGHTSPEED_RATE_LIMIT_COOLDOWN_MS/1000) + 's i.p.v. door te blijven hameren.');
+} else if (!is429) {
 console.error('fetchLocallyTrackedMissingOrders error voor order ' + num + ' (id ' + id + '):', e.message);
+}
 }
 }
 if (orderDetailCacheDirty) { saveOrderDetail(Object.fromEntries(orderDetailCache)); orderDetailCacheDirty = false; }
