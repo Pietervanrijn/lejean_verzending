@@ -923,7 +923,24 @@ const orderProductsSummaryFailureCache = new Map(); // orderId -> tijdstip (ms) 
 // van diezelfde order vlak daarvoor al succesvol opgehaald en weggegooid
 // (er werd alleen itemCount/quantityOrdered bewaard, niet de artikelen
 // zelf).
-const orderProductsRawCache = new Map(); // orderId (als string) -> artikelenlijst
+// Ontdekt 12-12-2026: deze cache stond, net als orderProductsSummaryCache/
+// orderDetailCache hierboven, alleen in het geheugen en werd dus ook bij
+// IEDERE deploy leeggemaakt. Pieter meldde dat bij het printen van 71
+// pakbonnen vlak na een reeks deploys vandaag 4 stuks de rode melding "FOUT
+// BIJ OPHALEN ARTIKELEN - NIET INPAKKEN" kregen - precies de orders die nog
+// niet gecached waren EN toevallig in de circuit breaker-afkoelperiode
+// vielen (zie lightspeedRateLimitCooldownUntil hierboven) binnen de korte
+// 3-pogingen-retry die het printen zelf al heeft. Nu persistent op DATA_DIR,
+// zodat een eenmaal afgedrukte/opgehaalde order nooit meer opnieuw bij
+// Lightspeed hoeft te worden opgevraagd, ook niet na een volgende deploy.
+const ORDER_PRODUCTS_RAW_FILE = DATA_DIR + '/order-products-raw.json';
+function loadOrderProductsRaw() {
+try { return JSON.parse(fs.readFileSync(ORDER_PRODUCTS_RAW_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveOrderProductsRaw(data) {
+try { fs.writeFileSync(ORDER_PRODUCTS_RAW_FILE, JSON.stringify(data)); } catch(e) { console.error('saveOrderProductsRaw error:', e.message); }
+}
+const orderProductsRawCache = new Map(Object.entries(loadOrderProductsRaw())); // orderId (als string) -> artikelenlijst
 async function fetchOrderProductsRaw(orderId) {
 const key = String(orderId);
 if (orderProductsRawCache.has(key)) return orderProductsRawCache.get(key);
@@ -954,6 +971,7 @@ try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + orderId + '/products.json', { headers: apiHeaders() });
 const products = r.data.orderProducts || r.data.products || [];
 orderProductsRawCache.set(key, products);
+saveOrderProductsRaw(Object.fromEntries(orderProductsRawCache));
 orderProductsSummaryFailureCache.delete(key);
 return products;
 } catch(e) {
