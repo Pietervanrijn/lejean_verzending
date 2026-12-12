@@ -4,6 +4,19 @@ const axios = require('axios');
 const fs = require('fs');
 const crypto = require('crypto');
 const { PDFDocument, degrees } = require('pdf-lib');
+// --- Eenmalige Chrome-aanwezigheid-check bij opstarten (puppeteer-printen) --
+// Diagnostiek voor het terugkerende "Could not find Chrome"-probleem: logt
+// bij elke opstart keihard of Puppeteer's Chrome daadwerkelijk bestaat op de
+// plek waar hij 'm verwacht (PUPPETEER_CACHE_DIR), in plaats van pas te
+// ontdekken dat hij ontbreekt zodra iemand een pakbon probeert te printen.
+try {
+  var puppeteerStartupCheck = require('puppeteer');
+  var chromeCheckPath = puppeteerStartupCheck.executablePath();
+  var chromeCheckExists = fs.existsSync(chromeCheckPath);
+  console.log('[chrome-check] PUPPETEER_CACHE_DIR=' + (process.env.PUPPETEER_CACHE_DIR || '(niet gezet)') + ' | verwacht Chrome op: ' + chromeCheckPath + ' | bestaat: ' + chromeCheckExists);
+} catch (chromeCheckErr) {
+  console.error('[chrome-check] kon Chrome-executable niet bepalen:', chromeCheckErr.message);
+}
 const app = express();
 // Railway zet TLS af bij zijn eigen proxy en stuurt intern gewoon HTTP door
 // naar deze container. Zonder "trust proxy" denkt Express daardoor dat elk
