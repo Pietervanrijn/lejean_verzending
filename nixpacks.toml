@@ -16,14 +16,22 @@
 #   standaard de postinstall-scripts van dependencies zoals Puppeteer - dus
 #   Puppeteers eigen Chrome-download liep niet meer vanzelf, ook niet na een
 #   schone "npm install".
+# - Tweede fix: package.json kreeg een eigen "postinstall"-script
+#   ("npx puppeteer browsers install chrome"), omdat scripts van het project
+#   zelf niet onder npm's install-scripts-blokkade vallen. PUPPETEER_SKIP_DOWNLOAD
+#   bleef hieronder op "true" staan, met de bedoeling alleen Puppeteers eigen
+#   (toch al geblokkeerde) postinstall-poging over te slaan.
+# - Op 2026-12-12 bleek dat averechts te werken: PUPPETEER_SKIP_DOWNLOAD=true
+#   wordt ook gelezen door de "npx puppeteer browsers install chrome"-CLI zelf,
+#   niet alleen door Puppeteers eigen postinstall-hook - dus sloeg ook ONS
+#   EIGEN postinstall-script de download stilletjes over (build-log toont de
+#   opdracht wel, maar geen enkele download-output of foutmelding). Daardoor
+#   werd Chrome na de vorige "stabiele oplossing" alsnog nooit geinstalleerd,
+#   en liep pakbon/label-printen weer stuk op "Could not find Chrome".
 #
-# Huidige, stabiele oplossing:
-# - PUPPETEER_SKIP_DOWNLOAD=true staat weer aan, zodat Puppeteers eigen
-#   (toch geblokkeerde) postinstall-poging geen tijd/logruis kost.
-# - package.json heeft nu zelf een "postinstall"-script
-#   ("npx puppeteer browsers install chrome"). Scripts van het project zelf
-#   vallen niet onder npm's install-scripts-blokkade voor dependencies, dus
-#   dit downloadt Chrome betrouwbaar bij elke "npm install", ongeacht welke
-#   builder (Nixpacks of Railpack) Railway gebruikt.
-[variables]
-PUPPETEER_SKIP_DOWNLOAD = "true"
+# Huidige, werkende oplossing:
+# - Geen PUPPETEER_SKIP_DOWNLOAD meer, niet voor Puppeteers eigen (toch al
+#   geblokkeerde) postinstall-poging, en niet voor ons eigen postinstall-
+#   script. Dat script kan nu ongehinderd "npx puppeteer browsers install
+#   chrome" draaien bij elke "npm install", ongeacht welke builder (Nixpacks
+#   of Railpack) Railway gebruikt.
