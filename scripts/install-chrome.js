@@ -1,26 +1,33 @@
 // Installeert Chrome voor Puppeteer tijdens de Railway-build (postinstall).
 //
-// Geschiedenis van dit bestand: dit is de zoveelste poging om Puppeteer's
-// Chrome-download op Railway's Railpack-builder betrouwbaar te krijgen.
-// "npx puppeteer browsers install chrome", het lokale ./node_modules/.bin/
-// puppeteer-binary, en een directe aanroep van puppeteer's eigen
-// node_modules/puppeteer/install.mjs liepen alle drie *zonder enige fout*
-// en *zonder Chrome te installeren* - exitcode 0, (vrijwel) geen output.
-// Een eerste versie van dit script, die @puppeteer/browsers rechtstreeks via
-// de JS-API aanriep, loste dat deel echt op (downloadde en pakte Chrome
-// succesvol uit) - maar koos zelf de "stable"-build (159.x), terwijl
-// puppeteer@23's eigen executablePath() een vaste, oudere, bij deze
-// puppeteer-versie horende build verwacht (131.0.6778.204). Resultaat:
-// Chrome stond er echt, maar op de verkeerde plek - "Could not find Chrome"
-// bleef optreden. Fix: de exacte buildId die puppeteer zelf verwacht wordt
-// nu afgeleid uit puppeteer.executablePath() zelf, in plaats van zelf
-// "stable" te kiezen, zodat install en runtime-verwachting altijd matchen.
+// Geschiedenis: elke eerdere aanpak - npx CLI, lokale binary, install.mjs
+// direct, en zelfs de @puppeteer/browsers JS-API direct - komt consequent
+// tot en met "download klaar, bezig met uitpakken..." en dan NOOIT verder:
+// geen "OK", geen foutmelding, geen FATAAL. De build slaagt alsnog (geen
+// exit 1), maar het Chrome-executable bestaat nooit op de verwachte plek
+// bij het opstarten van de container - ongeacht welke PUPPETEER_CACHE_DIR
+// (met of zonder ".cache" in het pad) we proberen. Dit wijst erop dat de
+// uitpak-stap zelf vastloopt of silentieus faalt, niet een caching-probleem.
+//
+// Dit script voegt daarom drie dingen toe die er tot nu toe nooit waren:
+// 1. Een harde timeout rond install() - als het echt hangt, zien we dat.
+// 2. Globale handlers voor unhandledRejection/uncaughtException - als er
+//    ergens een fout buiten onze eigen try/catch om gegooid wordt, loggen
+//    we die alsnog in plaats van dat het script stilletjes crasht.
+// 3. Een recursieve directory-listing van cacheDir na elke poging, zodat
+//    we precies zien welke bestanden er WEL staan (zoals eerder vandaag:
+//    alleen MEIPreload/WidevineCdm/ABOUT, nooit de chrome-executable zelf).
 const fs = require('fs');
 const path = require('path');
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[install-chrome] ONAFGEHANDELDE PROMISE REJECTION:', reason && reason.stack || reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[install-chrome] ONAFGEHANDELDE EXCEPTION:', err && err.stack || err);
+});
+
 function resolveBrowsers() {
-  // @puppeteer/browsers is een dependency van puppeteer zelf; probeer eerst
-  // de normale (gehoiste) resolutie, val anders terug op het geneste pad.
   try {
     return require('@puppeteer/browsers');
   } catch (e) {
@@ -28,11 +35,7 @@ function resolveBrowsers() {
   }
 }
 
-function bepaalVerwachteBuildId(cacheDir) {
-  // Vraag puppeteer zelf naar het pad waar het Chrome verwacht te vinden,
-  // bv. /app/.cache/puppeteer/chrome/linux-131.0.6778.204/chrome-linux64/chrome
-  // en haal daar de exacte buildId uit - dat is de build die we moeten
-  // installeren, nooit "stable" (dat kan een heel andere, nieuwere versie zijn).
+function bepaalVerwachteBuildId() {
   const puppeteer = require('puppeteer');
   const verwachtPad = puppeteer.executablePath();
   console.log('[install-chrome] puppeteer verwacht Chrome op:', verwachtPad);
@@ -41,6 +44,36 @@ function bepaalVerwachteBuildId(cacheDir) {
     throw new Error('Kon buildId niet uit puppeteer.executablePath() afleiden: ' + verwachtPad);
   }
   return match[1];
+}
+
+function lijstRecursief(dir, prefix) {
+  prefix = prefix || '';
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    console.log('[install-chrome]   (kan ' + dir + ' niet lezen: ' + e.message + ')');
+    return;
+  }
+  for (const entry of entries) {
+    const volledigPad = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      console.log('[install-chrome]   DIR  ' + prefix + entry.name + '/');
+      lijstRecursief(volledigPad, prefix + entry.name + '/');
+    } else {
+      let grootte = '?';
+      try { grootte = fs.statSync(volledigPad).size; } catch (e) {}
+      console.log('[install-chrome]   FILE ' + prefix + entry.name + ' (' + grootte + ' bytes)');
+    }
+  }
+}
+
+function metTimeout(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('TIMEOUT na ' + ms + 'ms bij: ' + label)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
 async function main() {
@@ -56,15 +89,15 @@ async function main() {
     throw new Error('Kon browser-platform niet detecteren (detectBrowserPlatform() gaf niets terug).');
   }
 
-  const buildId = bepaalVerwachteBuildId(cacheDir);
+  const buildId = bepaalVerwachteBuildId();
   console.log('[install-chrome] te installeren build (exact zoals puppeteer verwacht):', buildId, '-> cacheDir:', cacheDir);
 
-  const MAX_POGINGEN = 3;
+  const MAX_POGINGEN = 2;
   for (let poging = 1; poging <= MAX_POGINGEN; poging++) {
     console.log('[install-chrome] poging ' + poging + '/' + MAX_POGINGEN + '...');
     fs.rmSync(cacheDir, { recursive: true, force: true });
     try {
-      const result = await browsers.install({
+      const installPromise = browsers.install({
         browser: browsers.Browser.CHROME,
         buildId,
         cacheDir,
@@ -75,7 +108,10 @@ async function main() {
           }
         }
       });
+      const result = await metTimeout(installPromise, 60000, 'browsers.install()');
       console.log('[install-chrome] install() klaar, verwachte executable:', result.executablePath);
+      console.log('[install-chrome] inhoud van cacheDir na install():');
+      lijstRecursief(cacheDir);
       if (fs.existsSync(result.executablePath)) {
         console.log('[install-chrome] OK - Chrome-executable bestaat.');
         return;
@@ -83,13 +119,18 @@ async function main() {
       console.error('[install-chrome] poging ' + poging + ': map aangemaakt maar executable ontbreekt na install() - extractie onvolledig.');
     } catch (e) {
       console.error('[install-chrome] poging ' + poging + ' gooide een fout:', e && e.stack || e);
+      console.log('[install-chrome] inhoud van cacheDir na mislukte poging:');
+      lijstRecursief(cacheDir);
     }
   }
 
   throw new Error('FATAAL: Chrome-executable ontbreekt na ' + MAX_POGINGEN + ' installatiepogingen - build mislukt.');
 }
 
-main().catch((e) => {
+main().then(() => {
+  console.log('[install-chrome] script klaar, exit 0.');
+  process.exit(0);
+}).catch((e) => {
   console.error('[install-chrome] ' + (e && e.stack || e));
   process.exit(1);
 });
