@@ -597,13 +597,43 @@ async function mapWithConcurrency(items, limit, fn) {
 // leken ("geen orders gevonden") - dit is de oorzaak van het "ik zie geen
 // orders"-probleem.
 // Productdata en orderdata van een reeds geplaatste order veranderen in de
-// praktijk niet meer, dus we cachen ze hier in het geheugen: 1x per
-// serverstart ophalen bij Lightspeed i.p.v. elke 30 seconden opnieuw. Wordt
-// automatisch leeggemaakt bij een herstart/nieuwe deploy. Als een order-detail
-// toch een keer handmatig gecorrigeerd moet worden: de Railway-service
-// herstarten leegt deze cache.
-const orderProductsSummaryCache = new Map(); // orderId -> {itemCount, quantityOrdered}
-const orderDetailCache = new Map(); // orderId -> volledig order-object van Lightspeed
+// praktijk niet meer, dus we cachen ze hier i.p.v. elke 30 seconden opnieuw
+// op te halen. Als een order-detail toch een keer handmatig gecorrigeerd moet
+// worden: het bijbehorende JSON-bestand hieronder op DATA_DIR verwijderen
+// forceert een verse ophaal bij Lightspeed.
+// Ontdekt 12-12-2026 (vervolg op de 11-12-2026-fixes hierboven): deze twee
+// caches zaten alleen in het geheugen en werden dus bij IEDERE herstart/
+// nieuwe deploy volledig leeggemaakt - waardoor een deploy (zoals vandaag,
+// meerdere keren achter elkaar voor de Puppeteer/Chrome-fix) steevast de
+// VOLLEDIGE historische achterstand (nu ~300 orders) in 1x opnieuw bij
+// Lightspeed moest opvragen zodra extraOrdersCache voor het eerst gevuld
+// werd. Die burst (concurrency 5, maar alsnog honderden aanvragen vlak na
+// elkaar) verzadigde Lightspeed's rate limit zo hard dat zelfs de kleine,
+// losse aanvraag voor NIEUWE orders (fetchOrders() hierboven) daarna
+// minutenlang bleef falen - precies het "er worden helemaal geen orders
+// geladen"-beeld dat na iedere deploy terugkwam. Oplossing: beide caches nu
+// persistent op DATA_DIR, net als de andere stores in dit bestand - een
+// deploy hoeft hierdoor alleen nog de orders op te halen die ECHT nieuw zijn
+// sinds de vorige keer, niet de hele backlog opnieuw.
+const ORDER_PRODUCTS_SUMMARY_FILE = DATA_DIR + '/order-products-summary.json';
+function loadOrderProductsSummary() {
+try { return JSON.parse(fs.readFileSync(ORDER_PRODUCTS_SUMMARY_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveOrderProductsSummary(data) {
+try { fs.writeFileSync(ORDER_PRODUCTS_SUMMARY_FILE, JSON.stringify(data)); } catch(e) { console.error('saveOrderProductsSummary error:', e.message); }
+}
+const orderProductsSummaryCache = new Map(Object.entries(loadOrderProductsSummary()).map(function(e){ return [Number(e[0]), e[1]]; })); // orderId -> {itemCount, quantityOrdered}
+let orderProductsSummaryCacheDirty = false;
+
+const ORDER_DETAIL_FILE = DATA_DIR + '/order-detail.json';
+function loadOrderDetail() {
+try { return JSON.parse(fs.readFileSync(ORDER_DETAIL_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveOrderDetail(data) {
+try { fs.writeFileSync(ORDER_DETAIL_FILE, JSON.stringify(data)); } catch(e) { console.error('saveOrderDetail error:', e.message); }
+}
+const orderDetailCache = new Map(Object.entries(loadOrderDetail()).map(function(e){ return [Number(e[0]), e[1]]; })); // orderId -> volledig order-object van Lightspeed
+let orderDetailCacheDirty = false;
 // Ontdekt 11-12-2026: zodra fetchLocallyTrackedMissingOrders() hieronder voor
 // ook maar 1 order een 429 (rate limit) van Lightspeed terugkreeg, werd die
 // order NIET gecached (expres, zie verderop) en dus bij de ALLERVOLGENDE
@@ -786,12 +816,13 @@ const lastFailure = orderDetailFailureCache.get(id);
 if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) continue;
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + id + '.json', { headers: apiHeaders() });
-if (r.data.order) { orderDetailCache.set(id, r.data.order); orderDetailFailureCache.delete(id); extra.push(r.data.order); }
+if (r.data.order) { orderDetailCache.set(id, r.data.order); orderDetailFailureCache.delete(id); orderDetailCacheDirty = true; extra.push(r.data.order); }
 } catch(e) {
 orderDetailFailureCache.set(id, Date.now());
 console.error('fetchLocallyTrackedMissingOrders error voor order ' + num + ' (id ' + id + '):', e.message);
 }
 }
+if (orderDetailCacheDirty) { saveOrderDetail(Object.fromEntries(orderDetailCache)); orderDetailCacheDirty = false; }
 return extra;
 }
 
@@ -908,6 +939,7 @@ const itemCount = products.length;
 const quantityOrdered = products.reduce(function(s,p){ return s + (p.quantityOrdered || 0); }, 0);
 const result = { itemCount: itemCount, quantityOrdered: quantityOrdered };
 orderProductsSummaryCache.set(orderId, result);
+orderProductsSummaryCacheDirty = true;
 return result;
 }
 
@@ -940,6 +972,7 @@ const trunkrsLabel = trunkrsLabelsStore[bareOrderNumberKey(order.number)] || nul
 const hasOverride = !!orderOverridesStore[bareOrderNumberKey(order.number)];
 return { ...order, _klant: klant, _ordNummer: ordNummer, _shippingMethod: shippingMethod, _isPickup: isPickup, _printStatus: printStatus, _orderStatus: orderStatus, itemCount: summary.itemCount, quantityOrdered: summary.quantityOrdered, _trunkrsLabel: trunkrsLabel, _hasOverride: hasOverride };
 });
+if (orderProductsSummaryCacheDirty) { saveOrderProductsSummary(Object.fromEntries(orderProductsSummaryCache)); orderProductsSummaryCacheDirty = false; }
 return enriched;
 }
 
