@@ -939,6 +939,17 @@ const lastFailure = orderProductsSummaryFailureCache.get(key);
 if (lastFailure && (Date.now() - lastFailure) < ORDER_DETAIL_FAILURE_BACKOFF_MS) {
 return null;
 }
+// Zelfde circuit breaker als fetchLocallyTrackedMissingOrders (zie
+// lightspeedRateLimitCooldownUntil hierboven, 12-12-2026): enrichOrders()
+// roept dit via mapWithConcurrency(orders, 5, ...) aan - 5 gelijktijdige
+// aanvragen, zonder deze check bleven die bij een verzadigde rate limit
+// gewoon doorbeuken (bevestigd in de live logs: tientallen 429's per
+// seconde op fetchOrderProductsSummary, los van de hierboven al gefixte
+// fetchLocallyTrackedMissingOrders-storm). Beide hotspots delen nu dezelfde
+// afkoelperiode, want het is toch 1 en dezelfde Lightspeed rate limit.
+if (Date.now() < lightspeedRateLimitCooldownUntil) {
+return null;
+}
 try {
 const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/orders/' + orderId + '/products.json', { headers: apiHeaders() });
 const products = r.data.orderProducts || r.data.products || [];
@@ -947,7 +958,13 @@ orderProductsSummaryFailureCache.delete(key);
 return products;
 } catch(e) {
 orderProductsSummaryFailureCache.set(key, Date.now());
+const is429 = e.response && e.response.status === 429;
+if (is429 && Date.now() >= lightspeedRateLimitCooldownUntil) {
+lightspeedRateLimitCooldownUntil = Date.now() + LIGHTSPEED_RATE_LIMIT_COOLDOWN_MS;
+console.error('fetchOrderProductsSummary: Lightspeed rate limit (429) geraakt bij order ' + orderId + ' - pauzeer ' + (LIGHTSPEED_RATE_LIMIT_COOLDOWN_MS/1000) + 's i.p.v. door te blijven hameren.');
+} else if (!is429) {
 console.error('fetchOrderProductsSummary error:', e.message);
+}
 return null;
 }
 }
