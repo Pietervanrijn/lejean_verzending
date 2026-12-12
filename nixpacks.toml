@@ -29,9 +29,27 @@
 #   werd Chrome na de vorige "stabiele oplossing" alsnog nooit geinstalleerd,
 #   en liep pakbon/label-printen weer stuk op "Could not find Chrome".
 #
+# - Derde fix (PUPPETEER_SKIP_DOWNLOAD verwijderd + package.json-versiebump
+#   om een echt verse "npm install" te forceren) loste het ALSNOG niet op:
+#   Chrome bleef ontbreken bij het opstarten, exact dezelfde foutmelding.
+#   Build-log toonde de postinstall-opdracht wel, maar zonder enige
+#   download-output - zelfs na een gegarandeerd verse install.
+# - Root cause gevonden: Railpack bouwt in twee fasen (install-fase en een
+#   losse Deploy-fase) en kopieert "/root/.cache" (samen met mise's eigen
+#   tool-cache) als EEN gebundelde, vaak "cached" gemarkeerde laag naar de
+#   uiteindelijke Deploy-image - los van de "npm install"-laag zelf. Omdat
+#   Puppeteer zijn browsers standaard ook in "/root/.cache/puppeteer" zet,
+#   werd een vers gedownloade Chrome door die gecachte "/root/.cache"-laag
+#   simpelweg weer overschreven/genegeerd in de uiteindelijke image - "/app"
+#   (met node_modules) wordt wel altijd vers gekopieerd, "/root/.cache" dus
+#   niet betrouwbaar.
+#
 # Huidige, werkende oplossing:
-# - Geen PUPPETEER_SKIP_DOWNLOAD meer, niet voor Puppeteers eigen (toch al
-#   geblokkeerde) postinstall-poging, en niet voor ons eigen postinstall-
-#   script. Dat script kan nu ongehinderd "npx puppeteer browsers install
-#   chrome" draaien bij elke "npm install", ongeacht welke builder (Nixpacks
-#   of Railpack) Railway gebruikt.
+# - PUPPETEER_CACHE_DIR wijst Puppeteer's browser-cache om naar
+#   "/app/.cache/puppeteer" (zie [variables] hieronder), binnen "/app" dus
+#   wel altijd vers meegekopieerd naar de Deploy-image. Puppeteer gebruikt
+#   deze env var zowel bij "npx puppeteer browsers install chrome" (build)
+#   als bij het opstarten van de browser (runtime), dus installatie- en
+#   opstart-locatie blijven gelijk.
+[variables]
+PUPPETEER_CACHE_DIR = "/app/.cache/puppeteer"
