@@ -413,6 +413,39 @@ try { fs.writeFileSync(VERZONDEN_AT_FILE, JSON.stringify(data)); } catch(e) { co
 let verzondenAtStore = loadVerzondenAt();
 if (migrateOrdPrefixedKeys(verzondenAtStore, 'verzonden-at')) saveVerzondenAt(verzondenAtStore);
 
+// "Ingepakt"-kolom op het Afgehaald-tabblad (28-12-2026, op verzoek van
+// Pieter): een kleine, puur lokale momentopname van afhaal-orders die via dit
+// tabblad als afgehaald zijn gemarkeerd. Bewust NIET hetzelfde als
+// orderStatusStore/verzondenAtStore hierboven - markAfgehaald() (index.html)
+// zet de order via /api/orders/mark-shipped rechtstreeks in Lightspeed op
+// "shipped", exact dezelfde status als een gewoon per vervoerder verzonden
+// pakket. Zodra dat gebeurd is, is de order dus niet meer te onderscheiden
+// van een normale verzending en verdwijnt hij uit de gewone orders-fetch. Dit
+// bestandje bewaart daarom apart naam/verzendmethode/tijdstip van het moment
+// van afhalen zelf, puur om de "Ingepakt"-lijst (vandaag al afgehaald) te
+// kunnen tonen. Kleine, niet-kritieke dataset - bij een kapot/leeg bestand
+// is het ergste gevolg een lege lijst, nooit een probleem voor Lightspeed
+// zelf.
+const AFGEHAALD_FILE = DATA_DIR + '/afgehaald.json';
+function loadAfgehaald() {
+  try { return JSON.parse(fs.readFileSync(AFGEHAALD_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveAfgehaald(data) {
+  try { fs.writeFileSync(AFGEHAALD_FILE, JSON.stringify(data)); } catch(e) { console.error('saveAfgehaald error:', e.message); }
+}
+let afgehaaldStore = loadAfgehaald();
+// Rolbuffer: entries ouder dan 4 dagen opruimen bij opstarten, zodat dit
+// bestand nooit onbeperkt doorgroeit - de UI toont toch alleen "vandaag".
+(function pruneAfgehaaldStoreAtBoot() {
+  var grens = Date.now() - 4 * 86400000;
+  var gewijzigd = false;
+  Object.keys(afgehaaldStore).forEach(function(key) {
+    var t = Date.parse(afgehaaldStore[key] && afgehaaldStore[key].afgehaaldAt);
+    if (!t || t < grens) { delete afgehaaldStore[key]; gewijzigd = true; }
+  });
+  if (gewijzigd) saveAfgehaald(afgehaaldStore);
+})();
+
 // Medewerkers (naam -> PIN) voor de Pack & Go PIN-check, beheerd via het
 // instellingenpaneel (rechter zijbalk) i.p.v. een Railway env var die elke
 // keer handmatig aangepast moet worden. Backwards compatible: als er nog
@@ -1551,6 +1584,37 @@ results.push({ id, ok: false, error: e.message });
 }
 }
 res.json({ results });
+});
+
+// Zie afgehaaldStore hierboven. Puur lokale boekhouding (geen Lightspeed-
+// aanroep hier) - wordt door de client meteen NA een geslaagde
+// /api/orders/mark-shipped-aanroep vanuit het Afgehaald-tabblad aangeroepen,
+// met de order-gegevens die de client op dat moment toch al in handen heeft
+// (zodat hier geen aparte Lightspeed-fetch nodig is).
+app.post('/api/afgehaald/mark', (req, res) => {
+  const { orderNumber, klant, shippingMethod, email } = req.body || {};
+  if (!orderNumber) return res.status(400).json({ error: 'orderNumber verplicht' });
+  const key = bareOrderNumberKey(orderNumber);
+  afgehaaldStore[key] = {
+    ordNummer: String(orderNumber),
+    klant: klant || '',
+    shippingMethod: shippingMethod || '',
+    email: email || '',
+    afgehaaldAt: new Date().toISOString()
+  };
+  saveAfgehaald(afgehaaldStore);
+  res.json({ ok: true });
+});
+
+// Geeft alle bijgehouden afgehaald-momentopnames terug (zie afgehaaldStore
+// hierboven) - het filteren op "vandaag" gebeurt bewust client-side (op basis
+// van de lokale dag van de medewerker achter de balie), niet hier op basis
+// van de servertijd, om verrassingen rond middernacht te voorkomen.
+app.get('/api/afgehaald/lijst', (req, res) => {
+  const items = Object.values(afgehaaldStore).sort(function(a, b) {
+    return (b.afgehaaldAt || '').localeCompare(a.afgehaaldAt || '');
+  });
+  res.json({ items: items });
 });
 
 // Beste-poging: schrijft trunkrsNr/tracking terug naar de Lightspeed-order
