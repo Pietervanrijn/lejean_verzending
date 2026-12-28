@@ -204,6 +204,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .afgehaald-empty p{font-size:14px;line-height:1.6;color:#777;max-width:440px;margin:0 auto}
 .afgehaald-empty a{color:#1a73e8;font-weight:600;text-decoration:none;cursor:pointer}
 .afgehaald-empty a:hover{text-decoration:underline}
+/* Twee kolommen "Nog af te halen" / "Ingepakt" onder de scanbalk (op verzoek
+   van Pieter, 28-12-2026, naar voorbeeld van Sendcloud's "Inpakken"-scherm) -
+   zelfde blauwe kleurenpalet als de rest van dit tabblad. */
+.afgehaald-lists{display:flex;gap:18px;margin-top:20px;flex-wrap:wrap}
+.afgehaald-list-col{flex:1 1 320px;min-width:280px;background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}
+.afgehaald-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;border-bottom:1px solid #eaf2fc}
+.afgehaald-list-title{font-size:14px;font-weight:700;color:#0d3b66}
+.afgehaald-list-count{background:#eaf2fc;color:#0d3b66;font-weight:800;font-size:13px;border-radius:12px;padding:2px 12px;min-width:22px;text-align:center}
+.afgehaald-list-col.afgehaald-list-col-done .afgehaald-list-count{background:#e8f5e9;color:#2e7d32}
+.afgehaald-list-body{max-height:420px;overflow-y:auto}
+.afgehaald-list-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid #f3f3f3}
+.afgehaald-list-row:last-child{border-bottom:none}
+.afgehaald-list-order{font-weight:800;color:#0d3b66;font-size:13.5px;flex-shrink:0}
+.afgehaald-list-klant{font-size:13px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 10px}
+.afgehaald-list-method{font-size:11.5px;color:#777;flex-shrink:0;text-align:right;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.afgehaald-list-empty{padding:28px 20px;text-align:center;font-size:13px;color:#999}
 
 .label-toolbar{background:#fff;border-radius:12px;padding:16px 24px;margin-bottom:20px;display:flex;align-items:center;gap:14px;box-shadow:0 2px 8px rgba(0,0,0,.08);flex-wrap:wrap}
 .label-search-input{background:#f8f9fa;border:1.5px solid #e0e0e0;border-radius:6px;padding:8px 18px;font-size:14px;color:#333;outline:none;min-width:240px;transition:border-color .2s;font-family:inherit}
@@ -532,6 +548,16 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div id="afgehaaldScanError" class="afgehaald-scan-error"></div>
 </div>
+<div id="afgehaaldLists" class="afgehaald-lists">
+<div class="afgehaald-list-col">
+<div class="afgehaald-list-head"><span class="afgehaald-list-title">Nog af te halen</span><span class="afgehaald-list-count" id="afgehaaldNogCount">0</span></div>
+<div class="afgehaald-list-body" id="afgehaaldNogBody"></div>
+</div>
+<div class="afgehaald-list-col afgehaald-list-col-done">
+<div class="afgehaald-list-head"><span class="afgehaald-list-title">Ingepakt</span><span class="afgehaald-list-count" id="afgehaaldIngepaktCount">0</span></div>
+<div class="afgehaald-list-body" id="afgehaaldIngepaktBody"></div>
+</div>
+</div>
 <div id="afgehaaldResult"></div>
 </div>
 </div>
@@ -712,6 +738,8 @@ if (isAfgehaald) {
 if (!afgehaaldCurrent) afgehaaldRenderEmptyState();
 var afgehaaldInput = document.getElementById('afgehaaldScanInput');
 if (afgehaaldInput) setTimeout(function() { afgehaaldInput.focus(); }, 0);
+renderAfgehaaldLists();
+refreshAfgehaaldVandaag();
 return;
 }
 var titleEl = document.getElementById('statsTitle');
@@ -917,6 +945,10 @@ if (currentTab === 'verzonden') {
 refreshVerzondenView();
 return;
 }
+if (currentTab === 'afgehaald') {
+renderAfgehaaldLists();
+return;
+}
 var filtered = allOrders.filter(function(o){ return (o._orderStatus || 'inkomend') === currentTab; });
 // De verzendmethode-/print-status-/extra-filters horen bij de toolbar van
 // het "Inkomend"-tabblad (zie toolbarBox, alleen zichtbaar op die tab) en
@@ -1022,6 +1054,56 @@ if (overlay) overlay.classList.add('open');
 function closeAfgehaaldInfoModal() {
 var overlay = document.getElementById('afgehaaldInfoModal');
 if (overlay) overlay.classList.remove('open');
+}
+
+// Twee kolommen "Nog af te halen"/"Ingepakt" onder de scanbalk (zie
+// .afgehaald-lists in de CSS, op verzoek van Pieter 28-12-2026, naar
+// voorbeeld van Sendcloud's "Inpakken"-scherm).
+// "Nog af te halen" = afhaal-orders die klaarstaan (status 'label') maar nog
+// niet aan de balie zijn opgehaald - gewoon uit allOrders te halen, net als
+// de andere tabbladen.
+// "Ingepakt" = afhaal-orders die VANDAAG al zijn afgehaald. Zodra
+// markAfgehaald() hieronder een order in Lightspeed op "shipped" zet,
+// verdwijnt hij uit allOrders (niet meer te onderscheiden van een gewoon per
+// vervoerder verzonden pakket) - daarom komt deze lijst uit het aparte
+// /api/afgehaald/lijst-endpoint (server-side momentopname, zie
+// afgehaaldStore in server.js), hier lokaal gefilterd op "vandaag" (de dag
+// van de medewerker achter de balie, niet de servertijd).
+var afgehaaldVandaagItems = [];
+
+function afgehaaldDagSleutel(d) {
+return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+
+function refreshAfgehaaldVandaag() {
+fetch('/api/afgehaald/lijst').then(function(r) { return r.json(); }).then(function(data) {
+var vandaag = afgehaaldDagSleutel(new Date());
+afgehaaldVandaagItems = (data.items || []).filter(function(it) {
+return it.afgehaaldAt && afgehaaldDagSleutel(new Date(it.afgehaaldAt)) === vandaag;
+});
+renderAfgehaaldLists();
+}).catch(function() {});
+}
+
+function afgehaaldListRowHtml(ordNummer, klant, methode) {
+return '<div class="afgehaald-list-row"><span class="afgehaald-list-order">' + escapeHtml(String(ordNummer || '')) + '</span><span class="afgehaald-list-klant">' + escapeHtml(klant || 'Onbekend') + '</span><span class="afgehaald-list-method">' + escapeHtml(methode || '-') + '</span></div>';
+}
+
+function renderAfgehaaldLists() {
+var nogBody = document.getElementById('afgehaaldNogBody');
+var ingepaktBody = document.getElementById('afgehaaldIngepaktBody');
+if (!nogBody || !ingepaktBody) return;
+var nog = allOrders.filter(function(o) { return o._isPickup && (o._orderStatus || 'inkomend') === 'label'; });
+nog.sort(function(a, b) { return String(a._ordNummer || a.number || '').localeCompare(String(b._ordNummer || b.number || ''), 'nl', {numeric:true}); });
+document.getElementById('afgehaaldNogCount').textContent = nog.length;
+nogBody.innerHTML = nog.length ? nog.map(function(o) {
+var klant = o._klant || [o.firstname, o.lastname].filter(Boolean).join(' ') || o.email;
+return afgehaaldListRowHtml(o._ordNummer || o.number, klant, o._shippingMethod);
+}).join('') : '<div class="afgehaald-list-empty">Geen afhaal-orders meer klaarstaand</div>';
+document.getElementById('afgehaaldIngepaktCount').textContent = afgehaaldVandaagItems.length;
+ingepaktBody.innerHTML = afgehaaldVandaagItems.length ? afgehaaldVandaagItems.map(function(it) {
+return afgehaaldListRowHtml(it.ordNummer, it.klant, it.shippingMethod);
+}).join('') : '<div class="afgehaald-list-empty">Nog niemand afgehaald vandaag</div>';
 }
 
 function initAfgehaaldScanner() {
@@ -1164,9 +1246,20 @@ var result = (data.results || [])[0];
 if (!result || !result.ok) throw new Error((result && result.error) || 'Onbekende fout');
 afgehaaldCurrent.verwerkt = true;
 var thisOrderId = afgehaaldCurrent.order.id;
+var thisOrder = afgehaaldCurrent.order;
 allOrders = allOrders.filter(function(o){ return String(o.id) !== String(thisOrderId); });
 if (markResultBox) markResultBox.innerHTML = '<div class="afgehaald-success-box">Gemarkeerd als afgehaald &mdash; status in Lightspeed bijgewerkt.</div>';
 if (btn) { btn.disabled = true; btn.textContent = 'Al afgemeld'; }
+// Zie afgehaaldStore/renderAfgehaaldLists hierboven: puur lokale
+// momentopname voor de "Ingepakt"-kolom (mag gerust falen, dan ontbreekt
+// deze order simpelweg in dat overzicht - de Lightspeed-status hierboven is
+// al gezet en is leidend).
+var klantNaam = thisOrder._klant || [thisOrder.firstname, thisOrder.lastname].filter(Boolean).join(' ') || thisOrder.email || '';
+fetch('/api/afgehaald/mark', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ orderNumber: thisOrder._ordNummer || thisOrder.number, klant: klantNaam, shippingMethod: thisOrder._shippingMethod, email: thisOrder.email })
+}).then(function() { refreshAfgehaaldVandaag(); }).catch(function() {});
 } catch(e) {
 if (markResultBox) markResultBox.innerHTML = '<div class="afgehaald-error-box">Markeren als afgehaald mislukt: ' + escapeHtml(e.message) + '</div>';
 if (btn) { btn.disabled = false; btn.textContent = 'Markeer als afgehaald'; }
