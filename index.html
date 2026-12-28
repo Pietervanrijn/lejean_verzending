@@ -1093,7 +1093,17 @@ function renderAfgehaaldLists() {
 var nogBody = document.getElementById('afgehaaldNogBody');
 var ingepaktBody = document.getElementById('afgehaaldIngepaktBody');
 if (!nogBody || !ingepaktBody) return;
-var nog = allOrders.filter(function(o) { return o._isPickup && (o._orderStatus || 'inkomend') === 'label'; });
+// Bugfix (gemeld door Pieter, 28-12-2026): afhaal-orders krijgen NOOIT
+// automatisch lokale status 'label' - dat gebeurt alleen bij het aanmaken
+// van een Trunkrs-label (zie server.js), en afhaal-orders worden nu juist
+// zonder vervoerder opgehaald. Ze blijven dus gewoon op 'inkomend' staan,
+// ook als ze in Lightspeed al "klaar om opgehaald te worden" of "Ophalen in
+// de winkel voorbereiden" zijn. Door dat verschil stond deze kolom altijd
+// op 0. Elke afhaal-order die nog in allOrders voorkomt (dus nog niet via
+// dit tabblad afgemeld, en niet lokaal geannuleerd/verzonden) hoort hier
+// gewoon in thuis - de fijnere Lightspeed-status zelf houden we hier
+// (nog) niet apart bij.
+var nog = allOrders.filter(function(o) { return o._isPickup && o._orderStatus !== 'geannuleerd' && o._orderStatus !== 'verzonden'; });
 nog.sort(function(a, b) { return String(a._ordNummer || a.number || '').localeCompare(String(b._ordNummer || b.number || ''), 'nl', {numeric:true}); });
 document.getElementById('afgehaaldNogCount').textContent = nog.length;
 nogBody.innerHTML = nog.length ? nog.map(function(o) {
