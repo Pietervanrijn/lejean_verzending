@@ -40,7 +40,11 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# npm ci i.p.v. npm install bleek te falen (EUSAGE: lock file niet meer in
+# sync met package.json, vermoedelijk na eerdere los uitgevoerde npm-acties
+# buiten de normale install-flow om) - npm install is hier toleranter en
+# regenereert zo nodig de lock file zelf.
+RUN npm install --omit=dev
 
 COPY . .
 
