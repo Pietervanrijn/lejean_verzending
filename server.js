@@ -665,6 +665,19 @@ let orderDetailCacheDirty = false;
 // de kans krijgt om te herstellen.
 const orderDetailFailureCache = new Map(); // orderId -> tijdstip (ms) van laatste mislukte poging
 const ORDER_DETAIL_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+// Fix 27-12-2026: een order zonder bekend Lightspeed-order-id (zie "geen
+// bekend order-id"-tak in fetchLocallyTrackedMissingOrders hieronder - kan
+// gebeuren voor orders die al 'label'/'verzonden' waren voordat order-id-map
+// bestond, zoals het allereerste testorder ORD80442 uit 2026-08-29) werd
+// hierdoor NIET gedekt: dat pad sloeg orderDetailFailureCache/de 429-cooldown
+// helemaal over en deed dus bij ELKE verversronde (elke ~5 min, zonder enige
+// afkoeling) opnieuw een console.error - ontdekt doordat dit exacte bericht
+// in de Railway-logs 1787 van de 1811 fouten over de volledige
+// (7 dagen-)bewaarperiode bleek te zijn. Zelfde afkoelpatroon toegepast,
+// alleen met een langere periode (deze order-id komt toch nooit vanzelf
+// terug zonder handmatig ingrijpen).
+const missingOrderIdLogCache = new Map(); // ordernummer -> tijdstip (ms) van laatste gelogde "geen bekend order-id"
+const MISSING_ORDER_ID_LOG_BACKOFF_MS = 24 * 60 * 60 * 1000;
 // Aanvullende fix 11-12-2026: bovenstaande afkoelperiode voorkwam dat EEN
 // falende order bij iedere poll opnieuw geprobeerd werd, maar loste de kern
 // niet op. index.html ververst elke 60s (AUTO_REFRESH_MS), en zodra de 10s-
@@ -833,8 +846,14 @@ if (!id) {
 // Kan gebeuren voor orders die al 'label'/'verzonden' waren VOORDAT deze
 // fix live ging (order-id nog niet bekend) — deze blijven helaas
 // onvindbaar totdat er handmatig iets aan te doen is; nieuwe gevallen
-// worden vanaf nu altijd correct bijgehouden.
-console.error('fetchLocallyTrackedMissingOrders: geen bekend order-id voor order ' + num + ', kan niet opzoeken.');
+// worden vanaf nu altijd correct bijgehouden. Wel afkoelen (zie
+// missingOrderIdLogCache hierboven): dit verandert toch nooit vanzelf,
+// dus 1x per dag loggen is genoeg i.p.v. elke ~5 minuten voor altijd.
+const lastLogged = missingOrderIdLogCache.get(num);
+if (!lastLogged || (Date.now() - lastLogged) >= MISSING_ORDER_ID_LOG_BACKOFF_MS) {
+missingOrderIdLogCache.set(num, Date.now());
+console.error('fetchLocallyTrackedMissingOrders: geen bekend order-id voor order ' + num + ', kan niet opzoeken (los op te lossen via "Bewerk order" of een statuswissel naar Verzonden - zie README).');
+}
 continue;
 }
 if (orderDetailCache.has(id)) { extra.push(orderDetailCache.get(id)); continue; }
