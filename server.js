@@ -483,6 +483,24 @@ function saveScanGoSettings(data) {
 }
 let scanGoSettingsStore = loadScanGoSettings();
 
+// --- "Scan en Go": leveranciersbarcodes koppelen aan artikelcode ---------
+// Eén artikel (Lightspeed-artikelcode) kan meerdere leveranciersbarcodes
+// hebben (bv. dezelfde kalkoenfilet van twee leveranciers, elk met hun eigen
+// barcode op het etiket). Bewust niet in Lightspeed zelf opgeslagen (geen
+// apart EAN-veld daarvoor) maar hier als eigen koppeltabel: barcode (exacte
+// gescande string) -> artikelcode. Werkt naast parseLejeanBarcode() hierboven
+// (onze eigen DIGI/WinDigi-barcodes): bij het scannen wordt dat formaat eerst
+// geprobeerd, en pas als dat niet lukt wordt hier opgezocht (zie
+// handleScanGoItemScan in index.html).
+const LEVERANCIER_BARCODES_FILE = DATA_DIR + '/leverancier-barcodes.json';
+function loadLeverancierBarcodes() {
+  try { return JSON.parse(fs.readFileSync(LEVERANCIER_BARCODES_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveLeverancierBarcodes(data) {
+  try { fs.writeFileSync(LEVERANCIER_BARCODES_FILE, JSON.stringify(data)); } catch(e) { console.error('saveLeverancierBarcodes error:', e.message); }
+}
+let leverancierBarcodesStore = loadLeverancierBarcodes();
+
 // --- Afdrukopties: inpakstations + print-agent ---------------------------
 // Elk inpakstation heeft zijn eigen (netwerk)labelprinter (Zebra/Intermec,
 // aangesproken via IP - geen normale Windows/Mac-printerinstallatie). Omdat
@@ -2870,6 +2888,34 @@ autoLabelBijLaatsteItem: !!body.autoLabelBijLaatsteItem
 scanGoSettingsStore = nieuw;
 saveScanGoSettings(scanGoSettingsStore);
 res.json({ ok: true, settings: scanGoSettingsStore });
+});
+
+// --- Instellingenpaneel: "Scan en Go" - leveranciersbarcodes koppelen ----
+app.get('/api/settings/leverancier-barcodes', (req, res) => {
+const lijst = Object.keys(leverancierBarcodesStore).map(function(barcode) {
+return { barcode: barcode, articleCode: leverancierBarcodesStore[barcode].articleCode, omschrijving: leverancierBarcodesStore[barcode].omschrijving || '' };
+}).sort(function(a, b) { return (a.articleCode - b.articleCode) || a.barcode.localeCompare(b.barcode); });
+res.json({ barcodes: lijst });
+});
+
+app.post('/api/settings/leverancier-barcodes', (req, res) => {
+const body = req.body || {};
+const barcode = body.barcode != null ? String(body.barcode).trim() : '';
+const articleCode = parseInt(body.articleCode, 10);
+const omschrijving = body.omschrijving != null ? String(body.omschrijving).trim() : '';
+if (!barcode) return res.status(400).json({ error: 'Barcode is verplicht.' });
+if (!articleCode || articleCode <= 0) return res.status(400).json({ error: 'Artikelcode moet een geldig nummer zijn.' });
+leverancierBarcodesStore[barcode] = { articleCode: articleCode, omschrijving: omschrijving };
+saveLeverancierBarcodes(leverancierBarcodesStore);
+res.json({ ok: true });
+});
+
+app.delete('/api/settings/leverancier-barcodes/:barcode', (req, res) => {
+const barcode = decodeURIComponent(req.params.barcode);
+if (!leverancierBarcodesStore[barcode]) return res.status(404).json({ error: 'Barcode niet gevonden.' });
+delete leverancierBarcodesStore[barcode];
+saveLeverancierBarcodes(leverancierBarcodesStore);
+res.json({ ok: true });
 });
 
 // Legt vast wie een label heeft geprint (voor de "Geprint door"-kolom).
