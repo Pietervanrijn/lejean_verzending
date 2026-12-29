@@ -459,6 +459,30 @@ function loadPackgoMedewerkers() {
 function savePackgoMedewerkers(data) {
   try { fs.writeFileSync(PACKGO_MEDEWERKERS_FILE, JSON.stringify(data)); } catch(e) { console.error('savePackgoMedewerkers error:', e.message); }
 }
+
+// --- "Scan en Go": instellingen voor itemverificatie bij het inpakken ----
+// Server-side opgeslagen (i.p.v. localStorage per werkstation) omdat dit een
+// bedrijfsbreed beleid is: elk inpakstation moet zich aan dezelfde regels
+// houden (zie Sendcloud-voorbeeld "Item controle" op pagina 2 van de
+// instellingen). Zelfde bestandspatroon als packgo-medewerkers hierboven.
+const SCANENGO_SETTINGS_FILE = DATA_DIR + '/scanengo-settings.json';
+const SCANENGO_SETTINGS_DEFAULTS = {
+  itemVerificatieEnabled: false,
+  // 'alleen_geverifieerd' | 'waarschuwing' | 'altijd'
+  labelBeleid: 'alleen_geverifieerd',
+  autoLabelBijLaatsteItem: false
+};
+function loadScanGoSettings() {
+  try {
+    const opgeslagen = JSON.parse(fs.readFileSync(SCANENGO_SETTINGS_FILE, 'utf8'));
+    return Object.assign({}, SCANENGO_SETTINGS_DEFAULTS, opgeslagen);
+  } catch(e) { return Object.assign({}, SCANENGO_SETTINGS_DEFAULTS); }
+}
+function saveScanGoSettings(data) {
+  try { fs.writeFileSync(SCANENGO_SETTINGS_FILE, JSON.stringify(data)); } catch(e) { console.error('saveScanGoSettings error:', e.message); }
+}
+let scanGoSettingsStore = loadScanGoSettings();
+
 // --- Afdrukopties: inpakstations + print-agent ---------------------------
 // Elk inpakstation heeft zijn eigen (netwerk)labelprinter (Zebra/Intermec,
 // aangesproken via IP - geen normale Windows/Mac-printerinstallatie). Omdat
@@ -2828,6 +2852,24 @@ if (!packgoMedewerkersStore[naam]) return res.status(404).json({ error: 'Medewer
 delete packgoMedewerkersStore[naam];
 savePackgoMedewerkers(packgoMedewerkersStore);
 res.json({ ok: true });
+});
+
+// --- Instellingenpaneel: "Scan en Go" - itemverificatiebeleid -------------
+app.get('/api/settings/scanengo', (req, res) => {
+res.json(scanGoSettingsStore);
+});
+
+app.post('/api/settings/scanengo', (req, res) => {
+const body = req.body || {};
+const toegestaneBeleiden = ['alleen_geverifieerd', 'waarschuwing', 'altijd'];
+const nieuw = {
+itemVerificatieEnabled: !!body.itemVerificatieEnabled,
+labelBeleid: toegestaneBeleiden.indexOf(body.labelBeleid) !== -1 ? body.labelBeleid : SCANENGO_SETTINGS_DEFAULTS.labelBeleid,
+autoLabelBijLaatsteItem: !!body.autoLabelBijLaatsteItem
+};
+scanGoSettingsStore = nieuw;
+saveScanGoSettings(scanGoSettingsStore);
+res.json({ ok: true, settings: scanGoSettingsStore });
 });
 
 // Legt vast wie een label heeft geprint (voor de "Geprint door"-kolom).
