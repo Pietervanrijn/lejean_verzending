@@ -303,6 +303,32 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .packgo-session-bar b{color:#33401f}
 .packgo-switch-link{color:#1565c0;background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;padding:0;margin-left:6px}
 .packgo-switch-link:hover{text-decoration:underline}
+/* --- "Scan en Go": itemverificatie per product tijdens het inpakken ----- */
+.scango-items-table{width:100%;border-collapse:collapse;margin-bottom:20px}
+.scango-items-table th{text-align:left;font-size:11px;font-weight:700;color:#f0821e;text-transform:uppercase;letter-spacing:.5px;padding:8px 0;border-bottom:2px solid #f6f5f0}
+.scango-items-table td{padding:10px 0;border-bottom:1px solid #f6f5f0;font-size:14px;color:#333;vertical-align:middle}
+.scango-items-table tr.scango-row-done td{color:#2e7d32}
+.scango-weight-hint{font-size:11.5px;color:#888;margin-left:6px}
+.scango-circle{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;border:2px solid #d8d4c6;color:#999;background:#fff}
+.scango-circle.scango-circle-partial{border-color:#33401f;color:#33401f;background:#f6f5f0}
+.scango-circle.scango-circle-done{border-color:#2e7d32;background:#2e7d32;color:#fff;font-size:15px}
+.scango-row-actions{position:relative;display:inline-block}
+.scango-row-menu-btn{background:none;border:none;font-size:18px;color:#999;cursor:pointer;padding:4px 8px;line-height:1}
+.scango-row-menu-btn:hover{color:#33401f}
+.scango-row-menu{display:none;position:absolute;right:0;top:100%;background:#fff;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18);padding:6px;z-index:20;white-space:nowrap}
+.scango-row-menu.open{display:block}
+.scango-row-menu button{display:block;width:100%;text-align:left;background:none;border:none;padding:9px 14px;font-size:13.5px;color:#33401f;cursor:pointer;border-radius:6px;font-family:inherit}
+.scango-row-menu button:hover{background:#f6f5f0}
+.scango-verify-summary{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:13px;color:#555}
+.scango-verify-badge{font-weight:700;border-radius:20px;padding:3px 12px;font-size:12.5px}
+.scango-verify-badge.scango-verify-incomplete{background:#fff3e0;color:#e65100}
+.scango-verify-badge.scango-verify-complete{background:#e8f5e9;color:#2e7d32}
+.scango-settings-radio-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
+.scango-settings-radio-row label{font-size:13.5px;color:#333;line-height:1.4}
+.scango-settings-radio-row input{margin-top:3px}
+.scango-settings-checkbox-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:14px}
+.scango-settings-checkbox-row label{font-size:13.5px;color:#333;line-height:1.4}
+.scango-settings-checkbox-row input{margin-top:3px}
 .settings-gear-btn{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.4);width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s}
 .settings-gear-btn:hover{background:rgba(255,255,255,.15);border-color:#fff}
 .settings-drawer-overlay{display:none;position:fixed;inset:0;background:rgba(20,20,15,.4);z-index:150}
@@ -369,6 +395,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="tab-btn" id="tab-geannuleerd" onclick="switchTab('geannuleerd')">Geannuleerd</button>
 <button type="button" class="tab-btn" id="tab-afgehaald" onclick="switchTab('afgehaald')">Afgehaald</button>
 <button type="button" class="tab-btn" id="tab-packgo" onclick="switchTab('packgo')">Pack &amp; Go</button>
+<button type="button" class="tab-btn" id="tab-scango" onclick="switchTab('scango')">Scan en Go</button>
 </div>
 <div class="stats" id="statsBox">
 <div class="count" id="count">0</div>
@@ -519,6 +546,54 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:10px"><b>Standaardmodus (2 scans):</b> de eerste scan (of het intypen van het ordernummer) toont de order, zodat je de verzendservice nog kunt controleren of aanpassen (potloodje). Scan dezelfde barcode nogmaals, of klik op &ldquo;Label aanmaken&rdquo;, om te bevestigen.</p>
 <p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:18px"><b>Single scan:</b> met &eacute;&eacute;n scan wordt de order gezocht &eacute;n meteen het verzendlabel aangemaakt &mdash; geen tussenstap nodig. Heeft de order al een label, dan wordt uit voorzorg niet automatisch nog een label aangemaakt en zie je de kaart alsnog ter controle.</p>
 <button type="button" class="packgo-login-btn" onclick="closePackGoInfoModal()">Sluiten</button>
+</div>
+</div>
+<!-- "Scan en Go"-tabblad (toegevoegd op verzoek van Pieter, 29-12-2026,
+     ge&iuml;nspireerd op Sendcloud's "Pack & Go"-itemverificatie): net als
+     de gewone Pack & Go-tab wordt een order geopend door de barcode op de
+     pakbon te scannen, maar hier moet daarna ook elk los artikel gescand
+     worden om te controleren of de juiste producten (en bij gewichtsartikelen
+     het juiste gewicht) zijn gepickt, met een rond statusbolletje per regel.
+     Deelt dezelfde PIN-inlog (sessionStorage "packgoNaam") als Pack & Go -
+     geen aparte inlog nodig als je al op de andere tab bent ingelogd. Het
+     daadwerkelijke "Label aanmaken" hergebruikt bewust niet de Pack & Go-
+     functie packGoCreateLabel() (die werkt op packGoCurrent en specifieke
+     Pack & Go-DOM-ids) maar een eigen gelijkwaardige scanGoCreateLabel()
+     hieronder - zelfde patroon als de rest van de app (elke tab heeft al
+     zijn eigen scan-/single-scan-functies, zie Pack & Go vs. Afgehaald). -->
+<div id="scanGoContainer" style="display:none">
+<div id="scanGoLoginGate" class="packgo-login-box" style="display:none">
+<h3>Eerst inloggen</h3>
+<p>Scan en Go gebruikt dezelfde inlog als Pack &amp; Go. Log daar eerst in met je PIN.</p>
+<button type="button" class="packgo-login-btn" onclick="switchTab('packgo')">Naar Pack &amp; Go</button>
+</div>
+<div id="scanGoMain" style="display:none">
+<div class="packgo-topbar">
+<div class="packgo-topbar-left">
+<span class="packgo-topbar-label">Scan en Go</span>
+<span class="packgo-topbar-divider"></span>
+<button type="button" class="packgo-info-link" onclick="openScanGoInfoModal()">(Hoe werkt dit?)</button>
+</div>
+<div class="packgo-session-bar">Ingelogd als <b id="scanGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout(); updateScanGoGateVisibility();">Wisselen</button></div>
+</div>
+<div class="packgo-scan-box">
+<label for="scanGoOrderScanInput" class="packgo-scan-label">Scan de barcode op de pakbon, of typ het ordernummer</label>
+<div class="packgo-searchbar">
+<input type="text" id="scanGoOrderScanInput" class="packgo-scan-input" placeholder="Scan hier, of typ een ordernummer/PS-code en druk op Enter&hellip;" autocomplete="off">
+<button type="button" class="packgo-search-btn" onclick="scanGoOrderManualSubmit()" title="Zoeken" aria-label="Zoeken">&#128269;</button>
+</div>
+<div id="scanGoOrderScanError" class="packgo-scan-error"></div>
+</div>
+<div id="scanGoResult"></div>
+</div>
+</div>
+<div class="modal-overlay" id="scanGoInfoModal">
+<div class="modal-panel" style="max-width:460px">
+<h3 style="margin-bottom:10px;color:#33401f;font-size:16px">Hoe werkt Scan en Go?</h3>
+<p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:10px">Scan eerst de pakbon om de order te openen. Scan daarna de barcode van elk gepickt product: het ronde bolletje achter de regel wordt groen zodra het juiste aantal is gescand. Bij gewichtsartikelen (bv. kipfilet) wordt het gescande gewicht er automatisch bij getoond, uit dezelfde barcode.</p>
+<p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:10px">Klopt een scan niet, gebruik dan het &#8942;-menu achter de regel om een stuk terug te boeken ("1 uitpakken") of de hele regel in &eacute;&eacute;n keer te corrigeren ("Alles verpakken"/"Alles uitpakken").</p>
+<p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:18px">Of en wanneer "Label aanmaken" al mag zonder dat alles geverifieerd is, stel je in via het tandwiel rechtsboven &rarr; "Scan en Go - itemverificatie".</p>
+<button type="button" class="packgo-login-btn" onclick="closeScanGoInfoModal()">Sluiten</button>
 </div>
 </div>
 <!-- "Afgehaald"-tabblad: scanscherm voor afhaal-orders, vervangt het oude
@@ -676,6 +751,39 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <div id="printStationError" class="packgo-login-error"></div>
 </div>
 </div>
+<div class="settings-accordion-item" id="settingsAccordion-scango">
+<button type="button" class="settings-accordion-header" onclick="toggleSettingsSection('scango')">
+<span class="settings-accordion-title">Scan en Go &ndash; itemverificatie</span>
+<span class="settings-accordion-chevron">&#9662;</span>
+</button>
+<div class="settings-accordion-content">
+<p class="settings-hint">Bepaalt of en hoe streng elk los artikel gescand moet worden op de "Scan en Go"-tab voordat er een verzendlabel aangemaakt mag worden.</p>
+<div class="scango-settings-checkbox-row">
+<input type="checkbox" id="scangoSetItemverificatie" onchange="saveScanGoSettingsFromUi()">
+<label for="scangoSetItemverificatie">Itemverificatie inschakelen (alle items moeten gescand worden voordat ze als compleet gelden)</label>
+</div>
+<div id="scangoBeleidBlok">
+<p class="settings-hint" style="margin-bottom:8px">Labels aanmaken:</p>
+<div class="scango-settings-radio-row">
+<input type="radio" name="scangoBeleid" id="scangoBeleidAlleen" value="alleen_geverifieerd" onchange="saveScanGoSettingsFromUi()">
+<label for="scangoBeleidAlleen">Alleen als alle items zijn geverifieerd</label>
+</div>
+<div class="scango-settings-radio-row">
+<input type="radio" name="scangoBeleid" id="scangoBeleidWaarschuwing" value="waarschuwing" onchange="saveScanGoSettingsFromUi()">
+<label for="scangoBeleidWaarschuwing">Toestaan, met waarschuwing als items ontbreken</label>
+</div>
+<div class="scango-settings-radio-row">
+<input type="radio" name="scangoBeleid" id="scangoBeleidAltijd" value="altijd" onchange="saveScanGoSettingsFromUi()">
+<label for="scangoBeleidAltijd">Altijd toestaan</label>
+</div>
+<div class="scango-settings-checkbox-row">
+<input type="checkbox" id="scangoSetAutoLabel" onchange="saveScanGoSettingsFromUi()">
+<label for="scangoSetAutoLabel">Automatisch labels aanmaken zodra het laatste item is ingepakt</label>
+</div>
+</div>
+<div id="scangoSettingsError" class="packgo-login-error"></div>
+</div>
+</div>
 </div>
 </div>
 </div>
@@ -707,20 +815,23 @@ var TAB_LABELS = { inkomend: 'Orders klaar voor verzending', label: 'Labels aang
 
 function switchTab(tab) {
 currentTab = tab;
-['inkomend','label','verzonden','geannuleerd','afgehaald','packgo'].forEach(function(t) {
+['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango'].forEach(function(t) {
 var btn = document.getElementById('tab-' + t);
 if (btn) btn.classList.toggle('active', t === tab);
 });
 var isPackGo = (tab === 'packgo');
 var isAfgehaald = (tab === 'afgehaald');
+var isScanGo = (tab === 'scango');
 var statsBox = document.getElementById('statsBox');
 var ordersContainer = document.getElementById('ordersContainer');
 var packGoContainer = document.getElementById('packGoContainer');
 var afgehaaldContainer = document.getElementById('afgehaaldContainer');
-if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald) ? 'none' : 'flex';
-if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald) ? 'none' : '';
+var scanGoContainer = document.getElementById('scanGoContainer');
+if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald || isScanGo) ? 'none' : 'flex';
+if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald || isScanGo) ? 'none' : '';
 if (packGoContainer) packGoContainer.style.display = isPackGo ? '' : 'none';
 if (afgehaaldContainer) afgehaaldContainer.style.display = isAfgehaald ? '' : 'none';
+if (scanGoContainer) scanGoContainer.style.display = isScanGo ? '' : 'none';
 var toolbar = document.getElementById('toolbarBox');
 if (toolbar) toolbar.style.display = (tab === 'inkomend') ? 'flex' : 'none';
 var labelToolbar = document.getElementById('labelToolbarBox');
@@ -740,6 +851,12 @@ var afgehaaldInput = document.getElementById('afgehaaldScanInput');
 if (afgehaaldInput) setTimeout(function() { afgehaaldInput.focus(); }, 0);
 renderAfgehaaldLists();
 refreshAfgehaaldVandaag();
+return;
+}
+if (isScanGo) {
+updateScanGoGateVisibility();
+var scanGoInput = document.getElementById('scanGoOrderScanInput');
+if (scanGoInput && getPackGoNaam()) setTimeout(function() { scanGoInput.focus(); }, 0);
 return;
 }
 var titleEl = document.getElementById('statsTitle');
@@ -2615,6 +2732,377 @@ clearPackGoNaam();
 updatePackGoGateVisibility();
 }
 
+// --- "Scan en Go": itemverificatie per product tijdens het inpakken ------
+// Zie de uitgebreide toelichting bij #scanGoContainer (HTML, boven in dit
+// bestand) voor de achtergrond en waarom dit een eigen tab is i.p.v. een
+// uitbreiding van Pack & Go hierboven.
+
+// Barcode-indeling van onze DIGI/WinDigi-weegschalen (bevestigd door Pieter,
+// 29-12-2026 - ingesteld formaat "4: F1f2 Ccccc Xxxxx Cd (13 Digit Non-Plu)"
+// in de WinDigi-instellingen): 13-cijferige EAN, cijfer 3 t/m 7 =
+// artikelcode (Lightspeed-veld "artikelcode"/articleCode), cijfer 9 t/m 12 =
+// gewicht in gram, cijfer 13 = standaard EAN-13-controlecijfer (gebruikt om
+// een verminkte/onleesbare scan te herkennen). Geverifieerd tegen meerdere
+// eigen etiketten (kipfilet: artikelcode 3153, gewicht 506 g; ribeye) met
+// kloppend controlecijfer. Geldt ook voor stuksartikelen zonder gewicht
+// (bv. het "Reebiefstuk"-etiket) - de artikelcode staat op dezelfde plek,
+// het gewichtsveld is dan alleen niet relevant. Cijfer 1-2 (prefix) verschilt
+// per type (bv. 87.. bij gewichtsartikelen, 25.. bij stuksartikelen in de
+// voorbeelden) en wordt bewust niet gebruikt om te matchen.
+function parseLejeanBarcode(raw) {
+var code = String(raw || '').trim();
+if (!/^[0-9]{13}$/.test(code)) return null;
+var digits = code.split('').map(Number);
+var sum = 0;
+for (var i = 0; i < 12; i++) sum += digits[i] * (i % 2 === 0 ? 1 : 3);
+var check = (10 - (sum % 10)) % 10;
+if (check !== digits[12]) return null;
+return {
+articleCode: parseInt(code.slice(2, 7), 10),
+weightGrams: parseInt(code.slice(8, 12), 10),
+raw: code
+};
+}
+
+function scanGoProductArticleCode(p) {
+var n = parseInt(p.articleCode || p.sku || p.code || p.itemNumber, 10);
+return isNaN(n) ? null : n;
+}
+
+// Puur ter info (getoond gescand gewicht achter de regel) - telt niet mee
+// voor de verificatie zelf, die kijkt alleen naar artikelcode + aantal.
+function scanGoIsGewichtArtikel(p) {
+var titel = String(p.variantTitle || '').toLowerCase();
+return /gram|kg\b/.test(titel);
+}
+
+var scanGoCurrent = null; // { order, products:[{...lsProduct,_ordered,_scanned,_lastWeight}], labelCreated }
+var scanGoBusy = false;
+var scanGoOpenMenuIdx = null;
+var scanGoSettingsCache = { itemVerificatieEnabled: false, labelBeleid: 'alleen_geverifieerd', autoLabelBijLaatsteItem: false };
+
+function initScanGoScanners() {
+var orderInput = document.getElementById('scanGoOrderScanInput');
+if (orderInput) {
+orderInput.addEventListener('keydown', function(e) {
+if (e.key === 'Enter') { e.preventDefault(); scanGoOrderManualSubmit(); }
+});
+}
+}
+
+function scanGoOrderManualSubmit() {
+var input = document.getElementById('scanGoOrderScanInput');
+if (!input) return;
+var value = input.value.trim();
+input.value = '';
+if (value) handleScanGoOrderScan(value);
+}
+
+function updateScanGoGateVisibility() {
+var naam = getPackGoNaam();
+var gate = document.getElementById('scanGoLoginGate');
+var main = document.getElementById('scanGoMain');
+var sessionNaam = document.getElementById('scanGoSessionNaam');
+if (gate) gate.style.display = naam ? 'none' : 'block';
+if (main) main.style.display = naam ? 'block' : 'none';
+if (sessionNaam) sessionNaam.textContent = naam || '';
+}
+
+function openScanGoInfoModal() { document.getElementById('scanGoInfoModal').classList.add('open'); }
+function closeScanGoInfoModal() { document.getElementById('scanGoInfoModal').classList.remove('open'); }
+
+async function handleScanGoOrderScan(rawValue) {
+var errorBox = document.getElementById('scanGoOrderScanError');
+errorBox.textContent = '';
+if (scanGoBusy) { errorBox.textContent = 'Vorige scan wordt nog verwerkt - heel even geduld.'; return; }
+var idStr = parsePakbonBarcode(rawValue);
+var order = findOrderByScannedId(idStr);
+if (!order) { errorBox.textContent = 'Geen order gevonden voor gescande code "' + rawValue + '".'; return; }
+scanGoBusy = true;
+try {
+await loadScanGoOrder(order);
+} finally {
+scanGoBusy = false;
+}
+}
+
+async function loadScanGoOrder(order) {
+var resultBox = document.getElementById('scanGoResult');
+resultBox.innerHTML = '<div class="packgo-card"><p>Producten laden&hellip;</p></div>';
+try {
+var res = await fetch('/api/orders/' + order.id + '/products');
+var data = await res.json();
+var products = (data.products || []).map(function(p) {
+var qty = parseInt(p.quantityOrdered || p.quantity || p.amount || 1, 10) || 1;
+p._ordered = qty;
+p._scanned = 0;
+p._lastWeight = null;
+return p;
+});
+scanGoCurrent = { order: order, products: products, autoService: bepaalTrunkrsServiceClient(products), labelCreated: false };
+scanGoOpenMenuIdx = null;
+renderScanGoOrder();
+} catch(e) {
+resultBox.innerHTML = '<div class="packgo-card"><div class="packgo-error-box">Kon producten niet ophalen: ' + escapeHtml(e.message) + '</div></div>';
+}
+}
+
+function scanGoAllVerified() {
+if (!scanGoCurrent) return false;
+return scanGoCurrent.products.every(function(p) { return p._scanned >= p._ordered; });
+}
+
+function scanGoCanCreateLabel() {
+if (!scanGoSettingsCache.itemVerificatieEnabled) return true;
+if (scanGoSettingsCache.labelBeleid === 'altijd') return true;
+if (scanGoSettingsCache.labelBeleid === 'waarschuwing') return true;
+return scanGoAllVerified();
+}
+
+function scanGoCircleHtml(p) {
+if (p._scanned <= 0) return '<span class="scango-circle"></span>';
+if (p._scanned >= p._ordered) return '<span class="scango-circle scango-circle-done">&#10003;</span>';
+return '<span class="scango-circle scango-circle-partial">' + p._scanned + '</span>';
+}
+
+function renderScanGoOrder() {
+var resultBox = document.getElementById('scanGoResult');
+if (!scanGoCurrent) { resultBox.innerHTML = ''; return; }
+var order = scanGoCurrent.order, products = scanGoCurrent.products;
+var countryCode = (order.addressShippingCountry && (order.addressShippingCountry.code || order.addressShippingCountry.code3) || '').toUpperCase();
+var flag = getFlagEmoji(countryCode);
+var klant = escapeHtml(order.addressShippingName || order._klant || '-');
+var alleGeverifieerd = scanGoAllVerified();
+var rows = products.map(function(p, idx) {
+var title = escapeHtml((p.productTitle || p.title || p.fulltitle || p.name || '-') + (p.variantTitle ? ' | ' + p.variantTitle : ''));
+var sku = escapeHtml(p.articleCode || p.sku || p.code || p.itemNumber || '-');
+var gewichtHint = (scanGoIsGewichtArtikel(p) && p._lastWeight) ? '<span class="scango-weight-hint">(laatst gescand: ' + p._lastWeight + ' g)</span>' : '';
+var menuOpen = (scanGoOpenMenuIdx === idx);
+return '<tr class="' + (p._scanned >= p._ordered ? 'scango-row-done' : '') + '">' +
+'<td>' + title + gewichtHint + '</td>' +
+'<td>' + sku + '</td>' +
+'<td><span class="packgo-qty-badge">' + p._ordered + '</span></td>' +
+'<td>' + scanGoCircleHtml(p) + '</td>' +
+'<td><div class="scango-row-actions">' +
+'<button type="button" class="scango-row-menu-btn" onclick="scanGoToggleRowMenu(' + idx + ')" aria-label="Corrigeren">&#8942;</button>' +
+'<div class="scango-row-menu' + (menuOpen ? ' open' : '') + '">' +
+'<button type="button" onclick="scanGoCorrect(' + idx + ',\'een_verpakken\')">1 verpakken</button>' +
+'<button type="button" onclick="scanGoCorrect(' + idx + ',\'een_uitpakken\')">1 uitpakken</button>' +
+'<button type="button" onclick="scanGoCorrect(' + idx + ',\'alles_verpakken\')">Alles verpakken</button>' +
+'<button type="button" onclick="scanGoCorrect(' + idx + ',\'alles_uitpakken\')">Alles uitpakken</button>' +
+'</div></div></td>' +
+'</tr>';
+}).join('');
+
+var badgeHtml = scanGoSettingsCache.itemVerificatieEnabled ?
+('<span class="scango-verify-badge ' + (alleGeverifieerd ? 'scango-verify-complete' : 'scango-verify-incomplete') + '">' + (alleGeverifieerd ? 'Alles geverifieerd' : 'Nog niet compleet') + '</span>') : '';
+
+var kanLabel = scanGoCanCreateLabel();
+var carrierKey = resolveCarrierKey(order);
+var isTrunkrsCarrier = carrierKey === 'trunkrs';
+var waarschuwingHtml = (scanGoSettingsCache.itemVerificatieEnabled && scanGoSettingsCache.labelBeleid === 'waarschuwing' && !alleGeverifieerd) ?
+'<div class="packgo-warning-box">Niet alle items zijn geverifieerd - controleer of alles echt juist is gepickt voordat je het label aanmaakt.</div>' : '';
+var nonTrunkrsHtml = isTrunkrsCarrier ? '' : '<div class="packgo-warning-box">Verzendmethode is ' + escapeHtml((CARRIER_INFO[carrierKey] || CARRIER_INFO.onbekend).naam) + ', geen Trunkrs-zending. Er wordt (nog) geen Trunkrs-label aangemaakt.</div>';
+var disabledAttr = (!kanLabel || !isTrunkrsCarrier) ? ' disabled' : '';
+var disabledTitle = !kanLabel ? ' title="Nog niet alle items geverifieerd"' : (!isTrunkrsCarrier ? ' title="Geen Trunkrs-zending"' : '');
+
+resultBox.innerHTML =
+'<div class="packgo-card">' +
+'<div class="packgo-card-head">' +
+'<div class="packgo-head-row1">' +
+'<div class="packgo-order-num">' + escapeHtml(order._ordNummer || order.number) + ' <span class="packgo-unique-count">(' + products.length + ' ' + (products.length === 1 ? 'uniek artikel' : 'unieke artikelen') + ')</span></div>' +
+'<div class="packgo-head-actions">' +
+'<button type="button" class="packgo-create-btn" id="scanGoCreateBtn"' + disabledAttr + disabledTitle + ' onclick="scanGoCreateLabel()">Label aanmaken</button>' +
+'</div>' +
+'</div>' +
+'<div class="packgo-head-row2">' +
+'<div class="packgo-ship-line">' + shipMethodBadgeHtml(order) + '</div>' +
+'<div class="packgo-klant">' + (flag || '') + klant + '</div>' +
+'</div>' +
+'</div>' +
+(badgeHtml ? '<div class="scango-verify-summary">' + badgeHtml + '</div>' : '') +
+'<table class="scango-items-table"><thead><tr><th>Item</th><th>Artikelcode</th><th>Aantal</th><th>Verpakt</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+waarschuwingHtml + nonTrunkrsHtml +
+'<div class="packgo-scan-box" style="margin-top:4px">' +
+'<label for="scanGoItemScanInput" class="packgo-scan-label">Scan de barcode van het gepickte product</label>' +
+'<input type="text" id="scanGoItemScanInput" class="packgo-scan-input" placeholder="Scan hier&hellip;" autocomplete="off">' +
+'<div id="scanGoItemScanError" class="packgo-scan-error"></div>' +
+'</div>' +
+'<div id="scanGoLabelResult"></div>' +
+'</div>';
+
+var itemInput = document.getElementById('scanGoItemScanInput');
+if (itemInput) {
+itemInput.addEventListener('keydown', function(e) {
+if (e.key === 'Enter') {
+e.preventDefault();
+var value = itemInput.value.trim();
+itemInput.value = '';
+if (value) handleScanGoItemScan(value);
+}
+});
+setTimeout(function() { itemInput.focus(); }, 0);
+}
+}
+
+function scanGoToggleRowMenu(idx) {
+scanGoOpenMenuIdx = (scanGoOpenMenuIdx === idx) ? null : idx;
+renderScanGoOrder();
+}
+
+function scanGoCorrect(idx, actie) {
+if (!scanGoCurrent) return;
+var p = scanGoCurrent.products[idx];
+if (!p) return;
+if (actie === 'een_verpakken') p._scanned = Math.min(p._scanned + 1, p._ordered);
+else if (actie === 'een_uitpakken') p._scanned = Math.max(p._scanned - 1, 0);
+else if (actie === 'alles_verpakken') p._scanned = p._ordered;
+else if (actie === 'alles_uitpakken') p._scanned = 0;
+scanGoOpenMenuIdx = null;
+renderScanGoOrder();
+}
+
+function handleScanGoItemScan(rawValue) {
+var errorBox = document.getElementById('scanGoItemScanError');
+if (errorBox) errorBox.textContent = '';
+if (!scanGoCurrent) return;
+var decoded = parseLejeanBarcode(rawValue);
+if (!decoded) {
+if (errorBox) errorBox.textContent = 'Onbekende of onleesbare barcode: "' + rawValue + '".';
+return;
+}
+var matchIdx = -1, alMatchMaarVol = false;
+scanGoCurrent.products.forEach(function(p, idx) {
+if (scanGoProductArticleCode(p) === decoded.articleCode) {
+if (p._scanned < p._ordered && matchIdx === -1) matchIdx = idx;
+else if (p._scanned >= p._ordered) alMatchMaarVol = true;
+}
+});
+if (matchIdx === -1) {
+if (errorBox) errorBox.textContent = alMatchMaarVol ?
+('Dit artikel (' + decoded.articleCode + ') is al volledig gescand voor deze order.') :
+('Artikel ' + decoded.articleCode + ' hoort niet bij deze order.');
+return;
+}
+var p = scanGoCurrent.products[matchIdx];
+p._scanned++;
+if (decoded.weightGrams) p._lastWeight = decoded.weightGrams;
+renderScanGoOrder();
+// Automatisch label aanmaken zodra het laatste item is ingepakt, als dat zo
+// staat ingesteld (instellingenpaneel "Scan en Go - itemverificatie").
+if (scanGoSettingsCache.itemVerificatieEnabled && scanGoSettingsCache.autoLabelBijLaatsteItem &&
+scanGoAllVerified() && !scanGoCurrent.labelCreated) {
+scanGoCreateLabel();
+}
+}
+
+// Gelijkwaardig aan packGoCreateLabel() (Pack & Go-tab), maar werkt op
+// scanGoCurrent en de eigen DOM-ids van deze tab - zie toelichting bij
+// #scanGoContainer (HTML) voor waarom dit niet hergebruikt maar gedupliceerd
+// wordt (zelfde patroon als elders in de app, bv. Pack & Go vs. Afgehaald
+// hebben ook allebei hun eigen scanfuncties).
+async function scanGoCreateLabel() {
+if (!scanGoCurrent) return;
+if (!scanGoCanCreateLabel()) return;
+if (resolveCarrierKey(scanGoCurrent.order) !== 'trunkrs') {
+var blockedBox = document.getElementById('scanGoLabelResult');
+if (blockedBox) blockedBox.innerHTML = '<div class="packgo-error-box">Geen Trunkrs-zending - Trunkrs-label wordt niet aangemaakt.</div>';
+return;
+}
+if (scanGoSettingsCache.itemVerificatieEnabled && scanGoSettingsCache.labelBeleid === 'waarschuwing' && !scanGoAllVerified()) {
+if (!window.confirm('Niet alle items zijn geverifieerd. Toch een label aanmaken?')) return;
+}
+var btn = document.getElementById('scanGoCreateBtn');
+if (btn) { btn.disabled = true; btn.textContent = 'Bezig met aanmaken&hellip;'; }
+var labelResultBox = document.getElementById('scanGoLabelResult');
+if (labelResultBox) labelResultBox.innerHTML = '';
+try {
+var res = await fetch('/api/trunkrs/label', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ orderId: scanGoCurrent.order.id, serviceOverride: null })
+});
+var data = await res.json();
+if (!res.ok) throw new Error(data.error || 'Onbekende fout');
+var syncWarning = data.lightspeedSync ? '' : '<div class="packgo-warning-box">Let op: het is niet gelukt om de tracking automatisch in Lightspeed te zetten (' + escapeHtml(data.lightspeedSyncError || 'onbekende fout') + '). Zet het trackingnummer handmatig in de order.</div>';
+var thisOrdNummer = String(scanGoCurrent.order._ordNummer || scanGoCurrent.order.number);
+if (labelResultBox) labelResultBox.innerHTML =
+'<div class="packgo-success-box">' +
+'Label aangemaakt &mdash; Trunkrs-nr <span class="trunkrs-nr">' + escapeHtml(data.trunkrsNr) + '</span> (' + (data.service === 'SAME_DAY' ? 'houdbaar' : 'frozen') + ')' +
+'</div>' + syncWarning;
+scanGoCurrent.labelCreated = true;
+scanGoCurrent.order._orderStatus = 'label';
+scanGoCurrent.order._trunkrsLabel = {
+orderId: data.orderId, trunkrsNr: data.trunkrsNr, label: data.label, service: data.service,
+autoService: data.autoService, serviceOverride: null, state: data.state, weightKg: data.weightKg,
+printedBy: null, printedAt: null, createdAt: data.createdAt
+};
+if (data.label) { printLabelForOrder(thisOrdNummer); }
+setTimeout(function() {
+if (scanGoCurrent && scanGoCurrent.labelCreated &&
+String(scanGoCurrent.order._ordNummer || scanGoCurrent.order.number) === thisOrdNummer) {
+scanGoCurrent = null;
+scanGoOpenMenuIdx = null;
+var resultBox = document.getElementById('scanGoResult');
+if (resultBox) resultBox.innerHTML = '';
+var orderInput = document.getElementById('scanGoOrderScanInput');
+if (orderInput) setTimeout(function() { orderInput.focus(); }, 0);
+}
+}, 1200);
+} catch(e) {
+if (labelResultBox) labelResultBox.innerHTML = '<div class="packgo-error-box">Label aanmaken mislukt: ' + escapeHtml(e.message) + '</div>';
+} finally {
+if (btn) { btn.disabled = !scanGoCanCreateLabel(); btn.textContent = 'Label aanmaken'; }
+}
+}
+
+// --- Instellingenpaneel: "Scan en Go" - itemverificatiebeleid ------------
+function loadScanGoSettings() {
+fetch('/api/settings/scanengo').then(function(r) { return r.json(); }).then(function(data) {
+scanGoSettingsCache = data;
+renderScanGoSettingsUi();
+}).catch(function() {});
+}
+
+function renderScanGoSettingsUi() {
+var s = scanGoSettingsCache;
+var cb = document.getElementById('scangoSetItemverificatie');
+if (cb) cb.checked = !!s.itemVerificatieEnabled;
+var beleidBlok = document.getElementById('scangoBeleidBlok');
+if (beleidBlok) beleidBlok.style.opacity = s.itemVerificatieEnabled ? '1' : '.5';
+['scangoBeleidAlleen','scangoBeleidWaarschuwing','scangoBeleidAltijd'].forEach(function(id) {
+var el = document.getElementById(id);
+if (el) el.checked = (el.value === s.labelBeleid);
+});
+var autoCb = document.getElementById('scangoSetAutoLabel');
+if (autoCb) autoCb.checked = !!s.autoLabelBijLaatsteItem;
+}
+
+function saveScanGoSettingsFromUi() {
+var errBox = document.getElementById('scangoSettingsError');
+if (errBox) errBox.textContent = '';
+var beleid = 'alleen_geverifieerd';
+['scangoBeleidAlleen','scangoBeleidWaarschuwing','scangoBeleidAltijd'].forEach(function(id) {
+var el = document.getElementById(id);
+if (el && el.checked) beleid = el.value;
+});
+var itemverificatieEl = document.getElementById('scangoSetItemverificatie');
+var autoLabelEl = document.getElementById('scangoSetAutoLabel');
+var nieuw = {
+itemVerificatieEnabled: !!(itemverificatieEl && itemverificatieEl.checked),
+labelBeleid: beleid,
+autoLabelBijLaatsteItem: !!(autoLabelEl && autoLabelEl.checked)
+};
+fetch('/api/settings/scanengo', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(nieuw) })
+.then(function(r) { return r.json(); })
+.then(function(data) {
+scanGoSettingsCache = data.settings || nieuw;
+renderScanGoSettingsUi();
+if (scanGoCurrent) renderScanGoOrder();
+})
+.catch(function() { if (errBox) errBox.textContent = 'Opslaan mislukt (netwerkfout).'; });
+}
+
 // --- Instellingenpaneel (rechter zijbalk): Pack & Go-medewerkers beheren --
 var settingsMedewerkers = [];
 var medewerkerEditingNaam = null;
@@ -2624,6 +3112,7 @@ document.getElementById('settingsDrawerOverlay').classList.add('open');
 document.getElementById('settingsDrawer').classList.add('open');
 loadMedewerkers();
 loadPrintStations();
+loadScanGoSettings();
 }
 
 function closeSettingsDrawer() {
@@ -3652,6 +4141,9 @@ updatePackGoGateVisibility();
 initAfgehaaldScanner();
 initAfgehaaldSingleScanToggle();
 afgehaaldRenderEmptyState();
+initScanGoScanners();
+updateScanGoGateVisibility();
+loadScanGoSettings();
 restorePersistedToolbarSettings();
 loadPrintStations();
 detectLocalPrintStation();
