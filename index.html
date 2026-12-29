@@ -784,6 +784,26 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <div id="scangoSettingsError" class="packgo-login-error"></div>
 </div>
 </div>
+<div class="settings-accordion-item" id="settingsAccordion-leverancierbarcodes">
+<button type="button" class="settings-accordion-header" onclick="toggleSettingsSection('leverancierbarcodes')">
+<span class="settings-accordion-title">Scan en Go &ndash; leveranciersbarcodes</span>
+<span class="settings-accordion-count" id="leverancierBarcodeCountBadge">&ndash;</span>
+<span class="settings-accordion-chevron">&#9662;</span>
+</button>
+<div class="settings-accordion-content">
+<p class="settings-hint">E&eacute;n artikel kan meerdere barcodes hebben (bv. dezelfde kalkoenfilet van twee verschillende leveranciers, elk met hun eigen barcode op het etiket). Koppel hier zo'n leveranciersbarcode aan de Lightspeed-artikelcode, zodat scannen op "Scan en Go" hem herkent.</p>
+<div id="leverancierBarcodeList"></div>
+<div class="medewerker-add-row">
+<input type="text" id="nieuweLeverancierBarcode" placeholder="Barcode (scan of typ)" autocomplete="off">
+<input type="text" id="nieuweLeverancierArtikelcode" placeholder="Artikelcode" inputmode="numeric" autocomplete="off">
+<input type="text" id="nieuweLeverancierOmschrijving" placeholder="Omschrijving (optioneel)" autocomplete="off">
+</div>
+<div class="medewerker-add-actions">
+<button type="button" class="modal-btn modal-btn-primary" onclick="addLeverancierBarcode()">Koppelen</button>
+</div>
+<div id="leverancierBarcodeError" class="packgo-login-error"></div>
+</div>
+</div>
 </div>
 </div>
 </div>
@@ -2968,6 +2988,13 @@ if (errorBox) errorBox.textContent = '';
 if (!scanGoCurrent) return;
 var decoded = parseLejeanBarcode(rawValue);
 if (!decoded) {
+// Niet ons eigen DIGI/WinDigi-formaat - kijk of dit een geregistreerde
+// leveranciersbarcode is (instellingenpaneel "Scan en Go - leveranciers-
+// barcodes"). Geen gewicht bekend bij zo'n match, alleen de artikelcode.
+var leverancierArtikel = scanGoLeverancierBarcodeMap[String(rawValue || '').trim()];
+if (leverancierArtikel) decoded = { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue };
+}
+if (!decoded) {
 if (errorBox) errorBox.textContent = 'Onbekende of onleesbare barcode: "' + rawValue + '".';
 return;
 }
@@ -3103,6 +3130,77 @@ if (scanGoCurrent) renderScanGoOrder();
 .catch(function() { if (errBox) errBox.textContent = 'Opslaan mislukt (netwerkfout).'; });
 }
 
+// --- Instellingenpaneel: "Scan en Go" - leveranciersbarcodes koppelen ----
+// Eén artikel kan meerdere leveranciersbarcodes hebben (bv. dezelfde
+// kalkoenfilet van twee leveranciers, elk met hun eigen barcode). Server-side
+// opgeslagen (data/leverancier-barcodes.json via server.js), zelfde opzet als
+// de Pack & Go-medewerkers hieronder. scanGoLeverancierBarcodeMap is de
+// platte lookup-tabel (barcode -> artikelcode) die handleScanGoItemScan
+// hieronder gebruikt als parseLejeanBarcode() (ons eigen DIGI-formaat) de
+// gescande code niet herkent.
+var leverancierBarcodesCache = [];
+var scanGoLeverancierBarcodeMap = {};
+
+function loadLeverancierBarcodes() {
+var box = document.getElementById('leverancierBarcodeList');
+fetch('/api/settings/leverancier-barcodes').then(function(r) { return r.json(); }).then(function(data) {
+leverancierBarcodesCache = data.barcodes || [];
+scanGoLeverancierBarcodeMap = {};
+leverancierBarcodesCache.forEach(function(b) { scanGoLeverancierBarcodeMap[b.barcode] = b.articleCode; });
+renderLeverancierBarcodeList();
+}).catch(function() {
+if (box) box.innerHTML = '<div class="settings-hint">Kon leveranciersbarcodes niet laden.</div>';
+});
+}
+
+function renderLeverancierBarcodeList() {
+var box = document.getElementById('leverancierBarcodeList');
+var countBadge = document.getElementById('leverancierBarcodeCountBadge');
+if (countBadge) countBadge.textContent = leverancierBarcodesCache.length;
+if (!box) return;
+if (!leverancierBarcodesCache.length) { box.innerHTML = '<div class="settings-hint">Nog geen leveranciersbarcodes gekoppeld.</div>'; return; }
+box.innerHTML = leverancierBarcodesCache.map(function(b) {
+var encBarcode = encodeURIComponent(b.barcode);
+return '<div class="medewerker-row">' +
+'<span class="medewerker-naam">Artikel ' + b.articleCode + (b.omschrijving ? ' &ndash; ' + escapeHtml(b.omschrijving) : '') + '</span>' +
+'<span class="medewerker-pin">' + escapeHtml(b.barcode) + '</span>' +
+'<button type="button" class="medewerker-delete-btn" onclick="deleteLeverancierBarcode(\'' + encBarcode + '\')">Verwijderen</button>' +
+'</div>';
+}).join('');
+}
+
+function addLeverancierBarcode() {
+var barcodeInput = document.getElementById('nieuweLeverancierBarcode');
+var artikelInput = document.getElementById('nieuweLeverancierArtikelcode');
+var omschrijvingInput = document.getElementById('nieuweLeverancierOmschrijving');
+var errBox = document.getElementById('leverancierBarcodeError');
+var barcode = barcodeInput.value.trim();
+var articleCode = parseInt(artikelInput.value.trim(), 10);
+var omschrijving = omschrijvingInput.value.trim();
+if (errBox) errBox.textContent = '';
+if (!barcode) { if (errBox) errBox.textContent = 'Barcode is verplicht.'; return; }
+if (!articleCode || articleCode <= 0) { if (errBox) errBox.textContent = 'Artikelcode moet een geldig nummer zijn.'; return; }
+fetch('/api/settings/leverancier-barcodes', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ barcode: barcode, articleCode: articleCode, omschrijving: omschrijving }) })
+.then(function(r) { return r.json().then(function(data) { return { status: r.status, data: data }; }); })
+.then(function(res) {
+if (res.status !== 200) { if (errBox) errBox.textContent = (res.data && res.data.error) || 'Opslaan mislukt.'; return; }
+barcodeInput.value = '';
+artikelInput.value = '';
+omschrijvingInput.value = '';
+loadLeverancierBarcodes();
+})
+.catch(function() { if (errBox) errBox.textContent = 'Opslaan mislukt (netwerkfout).'; });
+}
+
+function deleteLeverancierBarcode(encBarcode) {
+var barcode = decodeURIComponent(encBarcode);
+if (!window.confirm('Barcode "' + barcode + '" loskoppelen?')) return;
+fetch('/api/settings/leverancier-barcodes/' + encodeURIComponent(barcode), { method: 'DELETE' })
+.then(function(r) { return r.json(); })
+.then(function() { loadLeverancierBarcodes(); })
+.catch(function() { window.alert('Verwijderen mislukt.'); });
+}
+
 // --- Instellingenpaneel (rechter zijbalk): Pack & Go-medewerkers beheren --
 var settingsMedewerkers = [];
 var medewerkerEditingNaam = null;
@@ -3113,6 +3211,7 @@ document.getElementById('settingsDrawer').classList.add('open');
 loadMedewerkers();
 loadPrintStations();
 loadScanGoSettings();
+loadLeverancierBarcodes();
 }
 
 function closeSettingsDrawer() {
@@ -4144,6 +4243,7 @@ afgehaaldRenderEmptyState();
 initScanGoScanners();
 updateScanGoGateVisibility();
 loadScanGoSettings();
+loadLeverancierBarcodes();
 restorePersistedToolbarSettings();
 loadPrintStations();
 detectLocalPrintStation();
