@@ -415,7 +415,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="tab-btn" id="tab-geannuleerd" onclick="switchTab('geannuleerd')">Geannuleerd</button>
 <button type="button" class="tab-btn" id="tab-afgehaald" onclick="switchTab('afgehaald')">Afgehaald</button>
 <button type="button" class="tab-btn" id="tab-packgo" onclick="switchTab('packgo')">Pack &amp; Go</button>
-<button type="button" class="tab-btn" id="tab-scango" onclick="switchTab('scango')">Scan en Go</button>
+<button type="button" class="tab-btn" id="tab-scango" onclick="switchTab('scango')">Scan &amp; Go</button>
 </div>
 <div class="stats" id="statsBox">
 <div class="count" id="count">0</div>
@@ -584,13 +584,13 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <div id="scanGoContainer" style="display:none">
 <div id="scanGoLoginGate" class="packgo-login-box" style="display:none">
 <h3>Eerst inloggen</h3>
-<p>Scan en Go gebruikt dezelfde inlog als Pack &amp; Go. Log daar eerst in met je PIN.</p>
+<p>Scan &amp; Go gebruikt dezelfde inlog als Pack &amp; Go. Log daar eerst in met je PIN.</p>
 <button type="button" class="packgo-login-btn" onclick="switchTab('packgo')">Naar Pack &amp; Go</button>
 </div>
 <div id="scanGoMain" style="display:none">
 <div class="packgo-topbar">
 <div class="packgo-topbar-left">
-<span class="packgo-topbar-label">Scan en Go</span>
+<span class="packgo-topbar-label">Scan &amp; Go</span>
 <span class="packgo-topbar-divider"></span>
 <button type="button" class="packgo-info-link" onclick="openScanGoInfoModal()">(Hoe werkt dit?)</button>
 </div>
@@ -620,10 +620,10 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div class="modal-overlay" id="scanGoInfoModal">
 <div class="modal-panel" style="max-width:460px">
-<h3 style="margin-bottom:10px;color:#33401f;font-size:16px">Hoe werkt Scan en Go?</h3>
+<h3 style="margin-bottom:10px;color:#33401f;font-size:16px">Hoe werkt Scan &amp; Go?</h3>
 <p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:10px">Scan eerst de pakbon om de order te openen. Scan daarna de barcode van elk gepickt product: het ronde bolletje achter de regel wordt groen zodra het juiste aantal is gescand. Bij gewichtsartikelen (bv. kipfilet) wordt het gescande gewicht er automatisch bij getoond, uit dezelfde barcode.</p>
 <p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:10px">Klopt een scan niet, gebruik dan het &#8942;-menu achter de regel om een stuk terug te boeken ("1 uitpakken") of de hele regel in &eacute;&eacute;n keer te corrigeren ("Alles verpakken"/"Alles uitpakken").</p>
-<p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:18px">Of en wanneer "Label aanmaken" al mag zonder dat alles geverifieerd is, stel je in via het tandwiel rechtsboven &rarr; "Scan en Go - itemverificatie".</p>
+<p style="font-size:13.5px;color:#555;line-height:1.55;margin-bottom:18px">Of en wanneer "Label aanmaken" al mag zonder dat alles geverifieerd is, stel je in via het tandwiel rechtsboven &rarr; "Scan &amp; Go - itemverificatie".</p>
 <button type="button" class="packgo-login-btn" onclick="closeScanGoInfoModal()">Sluiten</button>
 </div>
 </div>
@@ -799,11 +799,11 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div class="settings-accordion-item" id="settingsAccordion-scango">
 <button type="button" class="settings-accordion-header" onclick="toggleSettingsSection('scango')">
-<span class="settings-accordion-title">Scan en Go &ndash; itemverificatie</span>
+<span class="settings-accordion-title">Scan &amp; Go &ndash; itemverificatie</span>
 <span class="settings-accordion-chevron">&#9662;</span>
 </button>
 <div class="settings-accordion-content">
-<p class="settings-hint">Bepaalt of en hoe streng elk los artikel gescand moet worden op de "Scan en Go"-tab voordat er een verzendlabel aangemaakt mag worden.</p>
+<p class="settings-hint">Bepaalt of en hoe streng elk los artikel gescand moet worden op de "Scan &amp; Go"-tab voordat er een verzendlabel aangemaakt mag worden.</p>
 <div class="scango-settings-checkbox-row">
 <input type="checkbox" id="scangoSetItemverificatie" onchange="saveScanGoSettingsFromUi()">
 <label for="scangoSetItemverificatie">Itemverificatie inschakelen (alle items moeten gescand worden voordat ze als compleet gelden)</label>
@@ -832,12 +832,12 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div class="settings-accordion-item" id="settingsAccordion-leverancierbarcodes">
 <button type="button" class="settings-accordion-header" onclick="toggleSettingsSection('leverancierbarcodes')">
-<span class="settings-accordion-title">Scan en Go &ndash; leveranciersbarcodes</span>
+<span class="settings-accordion-title">Scan &amp; Go &ndash; leveranciersbarcodes</span>
 <span class="settings-accordion-count" id="leverancierBarcodeCountBadge">&ndash;</span>
 <span class="settings-accordion-chevron">&#9662;</span>
 </button>
 <div class="settings-accordion-content">
-<p class="settings-hint">E&eacute;n artikel kan meerdere barcodes hebben (bv. dezelfde kalkoenfilet van twee verschillende leveranciers, elk met hun eigen barcode op het etiket). Koppel hier zo'n leveranciersbarcode aan de Lightspeed-artikelcode, zodat scannen op "Scan en Go" hem herkent.</p>
+<p class="settings-hint">E&eacute;n artikel kan meerdere barcodes hebben (bv. dezelfde kalkoenfilet van twee verschillende leveranciers, elk met hun eigen barcode op het etiket). Koppel hier zo'n leveranciersbarcode aan de Lightspeed-artikelcode, zodat scannen op "Scan &amp; Go" hem herkent.</p>
 <div id="leverancierBarcodeList"></div>
 <div class="medewerker-add-row">
 <input type="text" id="nieuweLeverancierBarcode" placeholder="Barcode (scan of typ)" autocomplete="off">
