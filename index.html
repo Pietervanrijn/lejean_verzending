@@ -2759,16 +2759,21 @@ updatePackGoGateVisibility();
 
 // Barcode-indeling van onze DIGI/WinDigi-weegschalen (bevestigd door Pieter,
 // 29-12-2026 - ingesteld formaat "4: F1f2 Ccccc Xxxxx Cd (13 Digit Non-Plu)"
-// in de WinDigi-instellingen): 13-cijferige EAN, cijfer 3 t/m 7 =
-// artikelcode (Lightspeed-veld "artikelcode"/articleCode), cijfer 9 t/m 12 =
-// gewicht in gram, cijfer 13 = standaard EAN-13-controlecijfer (gebruikt om
-// een verminkte/onleesbare scan te herkennen). Geverifieerd tegen meerdere
-// eigen etiketten (kipfilet: artikelcode 3153, gewicht 506 g; ribeye) met
-// kloppend controlecijfer. Geldt ook voor stuksartikelen zonder gewicht
-// (bv. het "Reebiefstuk"-etiket) - de artikelcode staat op dezelfde plek,
-// het gewichtsveld is dan alleen niet relevant. Cijfer 1-2 (prefix) verschilt
-// per type (bv. 87.. bij gewichtsartikelen, 25.. bij stuksartikelen in de
-// voorbeelden) en wordt bewust niet gebruikt om te matchen.
+// in de WinDigi-instellingen): 13-cijferige EAN, cijfer 3 t/m 7 = artikelcode-
+// veld (5 cijfers), cijfer 9 t/m 12 = gewicht in gram, cijfer 13 = standaard
+// EAN-13-controlecijfer (gebruikt om een verminkte/onleesbare scan te
+// herkennen). Bij gewichtsartikelen (prefix 87..) komt dit 5-cijferige veld
+// exact overeen met de Lightspeed-artikelcode (met voorloopnul bij een code
+// korter dan 5 cijfers) - geverifieerd tegen meerdere eigen etiketten
+// (kipfilet: artikelcode 3153, gewicht 506 g). Bij stuksartikelen zonder
+// gewicht (prefix 25.., bv. "Scharrelkip gehakt" en "Kalkoendij rollade")
+// bleek op 30-12-2026 dat het veld een extra cijfer achter de artikelcode
+// bevat (3117 -> 31174, 3213 -> 32134) - vermoedelijk een WinDigi-interne
+// toevoeging die niets met Lightspeed te maken heeft. Omdat we niet zeker
+// weten of dat extra cijfer altijd hetzelfde is, geven we naast de volledige
+// 5-cijferige lezing (articleCode) ook de eerste 4 cijfers ervan terug
+// (articleCodeAlt) zodat de aanroeper tegen de bekende artikelcodes van de
+// order kan matchen - zie handleScanGoItemScan hieronder.
 function parseLejeanBarcode(raw) {
 var code = String(raw || '').trim();
 if (!/^[0-9]{13}$/.test(code)) return null;
@@ -2777,8 +2782,10 @@ var sum = 0;
 for (var i = 0; i < 12; i++) sum += digits[i] * (i % 2 === 0 ? 1 : 3);
 var check = (10 - (sum % 10)) % 10;
 if (check !== digits[12]) return null;
+var codeField = code.slice(2, 7);
 return {
-articleCode: parseInt(code.slice(2, 7), 10),
+articleCode: parseInt(codeField, 10),
+articleCodeAlt: parseInt(codeField.slice(0, 4), 10),
 weightGrams: parseInt(code.slice(8, 12), 10),
 raw: code
 };
@@ -2998,16 +3005,29 @@ if (!decoded) {
 if (errorBox) errorBox.textContent = 'Onbekende of onleesbare barcode: "' + rawValue + '".';
 return;
 }
-var matchIdx = -1, alMatchMaarVol = false;
+// Probeer eerst de volledige lezing (werkt voor gewichtsartikelen en voor
+// stuksartikelen met een 5-cijferige artikelcode), en pas als daar niets
+// bij de order past, de 4-cijferige variant (nodig bij bepaalde
+// stuksartikelen - zie toelichting bij parseLejeanBarcode hierboven). Zo
+// hoeven we niet te gokken welke lezing klopt: we kijken gewoon welke van
+// de twee daadwerkelijk bij een artikel van deze order hoort.
+var kandidaten = [decoded.articleCode];
+if (decoded.articleCodeAlt != null && decoded.articleCodeAlt !== decoded.articleCode) kandidaten.push(decoded.articleCodeAlt);
+var matchIdx = -1, alMatchMaarVol = false, gematchteCode = decoded.articleCode;
+for (var ki = 0; ki < kandidaten.length && matchIdx === -1; ki++) {
+var kandidaat = kandidaten[ki];
+var volMetDezeKandidaat = false;
 scanGoCurrent.products.forEach(function(p, idx) {
-if (scanGoProductArticleCode(p) === decoded.articleCode) {
-if (p._scanned < p._ordered && matchIdx === -1) matchIdx = idx;
-else if (p._scanned >= p._ordered) alMatchMaarVol = true;
+if (scanGoProductArticleCode(p) === kandidaat) {
+if (p._scanned < p._ordered && matchIdx === -1) { matchIdx = idx; gematchteCode = kandidaat; }
+else if (p._scanned >= p._ordered) volMetDezeKandidaat = true;
 }
 });
+if (volMetDezeKandidaat) alMatchMaarVol = true;
+}
 if (matchIdx === -1) {
 if (errorBox) errorBox.textContent = alMatchMaarVol ?
-('Dit artikel (' + decoded.articleCode + ') is al volledig gescand voor deze order.') :
+('Dit artikel (' + gematchteCode + ') is al volledig gescand voor deze order.') :
 ('Artikel ' + decoded.articleCode + ' hoort niet bij deze order.');
 return;
 }
