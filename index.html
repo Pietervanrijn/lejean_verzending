@@ -1695,7 +1695,13 @@ window.open(LIGHTSPEED_ADMIN_ORDER_URL + encodeURIComponent(orderId), '_blank', 
 // productLabelOverride: als er al een preciezere naam bekend is (bv. het
 // daadwerkelijk geboekte Trunkrs-product "Trunkrs Same Day Delivery" i.p.v.
 // alleen de ruwe verzendmethode-tekst), gebruik die als subtekst.
-function shipMethodBadgeHtml(order, productLabelOverride) {
+// chipOnly: laat de subtekst helemaal weg en toont alleen de vervoerder-chip
+// (bv. "Trunkrs") - op verzoek van Pieter (30-12-2026) voor de "Gecreëerde
+// labels"-tabel: door de AANMAAK DATUM/LEVERDATUM-kolommen (zie elders) is
+// de VERZENDMETHODE-kolom daar te smal geworden, waardoor de subtekst
+// ("Trunkrs Same Day Frozen") lelijk over meerdere regels afbrak en de rij
+// scheef liet uitlijnen.
+function shipMethodBadgeHtml(order, productLabelOverride, chipOnly) {
 var isPickup = !!(order && (order.shipmentIsPickup || order._isPickup));
 var rawMethod = (order && order._shippingMethod) || (isPickup ? 'Afhalen bij LeJean in Leidschendam' : 'Onbekend');
 var key = resolveCarrierKey(order);
@@ -1704,6 +1710,7 @@ var subLabel = productLabelOverride || rawMethod;
 var chipHtml = info.logo
   ? '<div class="carrier-chip carrier-chip-logo"><img class="carrier-logo" src="' + info.logo + '" alt="' + escapeHtml(info.naam) + '"><span>' + escapeHtml(info.naam) + '</span></div>'
   : '<div class="carrier-chip" style="background:' + info.kleur + '1a;color:' + info.kleur + '"><span class="carrier-icon">' + info.icoon + '</span>' + escapeHtml(info.naam) + '</div>';
+if (chipOnly) return chipHtml;
 return chipHtml + '<div class="ship-name-sub">' + escapeHtml(subLabel) + '</div>';
 }
 
@@ -4325,7 +4332,6 @@ var ordNummerRaw = String(o._ordNummer || o.number);
 var ordNummer = escapeHtml(ordNummerRaw);
 var klant = escapeHtml(o._klant || [o.firstname, o.middlename, o.lastname].filter(Boolean).join(' ') || o.email || 'Onbekend');
 var email = o.email ? escapeHtml(o.email) : '';
-var serviceLabel = tl.service === 'SAME_DAY' ? 'Trunkrs Same Day Delivery' : (tl.service === 'SAME_DAY_FROZEN_FOOD' ? 'Trunkrs Same Day Frozen' : (o._shippingMethod || '-'));
 var countryCode = ((o.addressShippingCountry && (o.addressShippingCountry.code || o.addressShippingCountry.code3)) || '').toUpperCase();
 var countryTitle = escapeHtml((o.addressShippingCountry && o.addressShippingCountry.title) || countryCode || '-');
 var flag = getFlagEmoji(countryCode);
@@ -4353,7 +4359,7 @@ return '<tr>' +
 '<td><div class="klant-naam">' + (flag || '') + klant + '</div>' + (email ? '<div class="klant-email">' + email + '</div>' : '') + '</td>' +
 '<td>' + aanmaakDatum + '</td>' +
 '<td>' + leverDatum + '</td>' +
-'<td><div class="ship-method-wrap">' + shipMethodBadgeHtml(o, serviceLabel) + '</div></td>' +
+'<td><div class="ship-method-wrap">' + shipMethodBadgeHtml(o, null, true) + '</div></td>' +
 '<td><div class="klant-adres">' + (flag || '') + countryTitle + '</div></td>' +
 '<td>' + trackHtml + '</td>' +
 '<td>' + datumLabel + '</td>' +
