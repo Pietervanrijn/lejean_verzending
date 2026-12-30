@@ -2993,14 +2993,19 @@ function handleScanGoItemScan(rawValue) {
 var errorBox = document.getElementById('scanGoItemScanError');
 if (errorBox) errorBox.textContent = '';
 if (!scanGoCurrent) return;
-var decoded = parseLejeanBarcode(rawValue);
-if (!decoded) {
-// Niet ons eigen DIGI/WinDigi-formaat - kijk of dit een geregistreerde
-// leveranciersbarcode is (instellingenpaneel "Scan en Go - leveranciers-
-// barcodes"). Geen gewicht bekend bij zo'n match, alleen de artikelcode.
+// Eerst de leveranciersbarcode-koppeling checken (instellingenpaneel "Scan
+// en Go - leveranciersbarcodes"), VOOR we parseLejeanBarcode() (ons eigen
+// DIGI/WinDigi-formaat) proberen. Dit lijkt omgekeerd, maar is bewust: een
+// leveranciersbarcode is een EAN-13 van de leverancier/producent zelf en
+// kan dus - puur toevallig - ook een geldig EAN-13-controlecijfer hebben,
+// waardoor parseLejeanBarcode() 'm ten onrechte als ons eigen formaat zou
+// lezen (en een onzinnige artikelcode uit cijfer 3-7 zou halen in plaats
+// van de bewust door Pieter gekoppelde artikelcode). Een expliciete,
+// handmatig vastgelegde koppeling is altijd betrouwbaarder dan die
+// heuristische herkenning, dus die krijgt voorrang. Geen gewicht bekend bij
+// zo'n match, alleen de artikelcode.
 var leverancierArtikel = scanGoLeverancierBarcodeMap[String(rawValue || '').trim()];
-if (leverancierArtikel) decoded = { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue };
-}
+var decoded = leverancierArtikel ? { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue } : parseLejeanBarcode(rawValue);
 if (!decoded) {
 if (errorBox) errorBox.textContent = 'Onbekende of onleesbare barcode: "' + rawValue + '".';
 return;
