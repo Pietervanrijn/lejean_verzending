@@ -109,6 +109,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .packgo-order-num{font-size:22px;font-weight:800;color:#33401f}
 .packgo-ship-line{display:flex;align-items:center;gap:10px;margin-top:8px}
 .packgo-klant{color:#1565c0;font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
+/* Klantnaam + adres in Scan en Go: op verzoek van Pieter (30-12-2026) iets
+   prominenter en meer centraal in de koprij getoond dan voorheen (was alleen
+   een kleine naam rechts), met het adres er meteen onder. */
+.scango-klant-block{flex:1 1 auto;min-width:220px;text-align:center}
+.scango-klant-naam{color:#33401f;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;gap:6px}
+.scango-klant-adres{color:#777;font-size:12.5px;margin-top:2px}
 .packgo-items-table{width:100%;border-collapse:collapse;margin-bottom:20px}
 .packgo-items-table th{text-align:left;font-size:11px;font-weight:700;color:#f0821e;text-transform:uppercase;letter-spacing:.5px;padding:8px 0;border-bottom:2px solid #f6f5f0}
 .packgo-items-table td{padding:10px 0;border-bottom:1px solid #f6f5f0;font-size:14px;color:#333}
@@ -155,6 +161,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .packgo-head-actions{display:flex;align-items:center;gap:10px}
 .packgo-edit-btn{background:transparent;border:1.5px solid #ddd;color:#555;width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0}
 .packgo-edit-btn:hover{border-color:#33401f;color:#33401f}
+/* Prominente foutmelding rechtsboven bij een verkeerd gescande productbarcode
+   in Scan en Go (idem Sendcloud) - op verzoek van Pieter (30-12-2026). */
+.scango-error-toast{position:fixed;top:20px;right:20px;z-index:3000;display:none;align-items:flex-start;gap:12px;background:#fff;border-left:5px solid #e53935;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:16px 18px;max-width:360px}
+.scango-error-toast.open{display:flex}
+.scango-error-toast-icon{font-size:22px;color:#e53935;line-height:1;flex-shrink:0;margin-top:1px}
+.scango-error-toast-title{font-weight:800;color:#b71c1c;font-size:14.5px;margin-bottom:4px}
+.scango-error-toast-msg{color:#444;font-size:13.5px;line-height:1.4}
+.scango-error-toast-close{background:none;border:none;color:#999;font-size:20px;line-height:1;cursor:pointer;padding:0;margin-left:4px;flex-shrink:0}
+.scango-error-toast-close:hover{color:#333}
 .packgo-unique-count{font-size:13px;font-weight:500;color:#888;margin-left:4px}
 .packgo-qty-badge{background:#33401f;color:#fff;font-weight:800;font-size:13px;border-radius:8px;padding:2px 10px;display:inline-block;min-width:24px;text-align:center}
 
@@ -600,7 +615,6 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
      #scanGoOrderScanInput hierboven, dat alleen voor het scannen van de
      pakbon zelf is (vóór een order open staat). -->
 <input type="text" id="scanGoItemCatcher" class="scango-catcher-input" autocomplete="off" aria-hidden="true" tabindex="-1">
-<div id="scanGoItemScanError" class="packgo-scan-error"></div>
 <div id="scanGoResult"></div>
 </div>
 </div>
@@ -721,6 +735,21 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 </div>
 </div>
+</div>
+<!-- Prominente foutmelding bij een verkeerd gescande productbarcode in Scan en
+     Go (idem Sendcloud's "Verkeerde barcode gescand"-melding rechtsboven) -
+     op verzoek van Pieter (30-12-2026), omdat de oude kleine rode tekst
+     onder de scanbalk te makkelijk werd gemist. Staat los van scanGoMain
+     zodat de melding altijd op dezelfde plek verschijnt, ongeacht scroll-
+     positie. Wordt getoond/verborgen via showScanGoErrorToast()/
+     hideScanGoErrorToast() in handleScanGoItemScan. -->
+<div id="scanGoErrorToast" class="scango-error-toast" role="alert" aria-live="assertive">
+<div class="scango-error-toast-icon">&#9888;</div>
+<div class="scango-error-toast-body">
+<div class="scango-error-toast-title">Verkeerde barcode gescand</div>
+<div class="scango-error-toast-msg" id="scanGoErrorToastMsg"></div>
+</div>
+<button type="button" class="scango-error-toast-close" onclick="hideScanGoErrorToast()" aria-label="Sluiten">&times;</button>
 </div>
 <div class="settings-drawer-overlay" id="settingsDrawerOverlay" onclick="closeSettingsDrawer()"></div>
 <div class="settings-drawer" id="settingsDrawer">
@@ -1810,6 +1839,26 @@ body: JSON.stringify(payload)
 });
 var data = await res.json();
 if (!res.ok) throw new Error(data.error || ('Server error: ' + res.status));
+// Staat de zojuist bewerkte order toevallig open in Scan en Go (potloodje
+// bij "Label aanmaken" - op verzoek van Pieter, 30-12-2026), dan direct de
+// adresvelden daar bijwerken en het scherm herbouwen. loadOrders()
+// hieronder ververst alleen allOrders met NIEUWE objecten, dus
+// scanGoCurrent.order (een eerdere referentie) zou anders stil blijven
+// staan op het oude, foute adres totdat de pakbon opnieuw gescand wordt.
+if (scanGoCurrent && scanGoCurrent.order && String(scanGoCurrent.order._ordNummer || scanGoCurrent.order.number) === String(bewerkOrderCurrentOrdNummer)) {
+var o = scanGoCurrent.order;
+o.addressShippingName = payload.name;
+o.addressShippingStreet = payload.street;
+o.addressShippingNumber = payload.number;
+o.addressShippingExtension = payload.extension;
+o.addressShippingZipcode = payload.zipcode;
+o.addressShippingCity = payload.city;
+o.addressShippingCountry = { code: payload.countryCode };
+if (payload.shippingMethod) o._shippingMethod = payload.shippingMethod;
+if (payload.carrier) o._carrierOverride = payload.carrier;
+o._hasOverride = true;
+renderScanGoOrder();
+}
 closeBewerkOrderModal();
 loadOrders();
 } catch(e) {
@@ -2969,6 +3018,12 @@ var order = scanGoCurrent.order, products = scanGoCurrent.products;
 var countryCode = (order.addressShippingCountry && (order.addressShippingCountry.code || order.addressShippingCountry.code3) || '').toUpperCase();
 var flag = getFlagEmoji(countryCode);
 var klant = escapeHtml(order.addressShippingName || order._klant || '-');
+// Adresregel voor onder de klantnaam (op verzoek van Pieter, 30-12-2026) -
+// zelfde opbouw (straat+huisnr(+toev), postcode plaats) als elders in de app
+// (zie streetLine in buildPakbonHtml hierboven).
+var straatRegel = [order.addressShippingStreet, order.addressShippingNumber].filter(Boolean).join(' ') + (order.addressShippingExtension ? (' ' + order.addressShippingExtension) : '');
+var plaatsRegel = [order.addressShippingZipcode, order.addressShippingCity].filter(Boolean).join(' ');
+var adresRegel = escapeHtml([straatRegel, plaatsRegel].filter(Boolean).join(', '));
 var alleGeverifieerd = scanGoAllVerified();
 var rows = products.map(function(p, idx) {
 var title = escapeHtml((p.productTitle || p.title || p.fulltitle || p.name || '-') + (p.variantTitle ? ' | ' + p.variantTitle : ''));
@@ -3014,12 +3069,19 @@ resultBox.innerHTML =
 '<div class="packgo-head-row1">' +
 '<div class="packgo-order-num">' + escapeHtml(order._ordNummer || order.number) + ' <span class="packgo-unique-count">(' + products.length + ' ' + (products.length === 1 ? 'uniek artikel' : 'unieke artikelen') + ')</span></div>' +
 '<div class="packgo-head-actions">' +
+// Potloodje om adres/verzendmethode te corrigeren (zelfde "Bewerk order"-
+// modal als het potlood-icoon bij Inkomende orders) - op verzoek van
+// Pieter (30-12-2026), zodat een fout adres meteen hier rechtgezet kan
+// worden in plaats van terug te moeten naar het Inkomend-tabblad.
+'<button type="button" class="packgo-edit-btn" onclick="openBewerkOrderModal(\'' + escapeHtml(order._ordNummer || order.number) + '\')" title="Adres/verzendmethode corrigeren" aria-label="Adres/verzendmethode corrigeren">&#9998;</button>' +
 '<button type="button" class="packgo-create-btn" id="scanGoCreateBtn"' + disabledAttr + disabledTitle + ' onclick="scanGoCreateLabel()">Label aanmaken</button>' +
 '</div>' +
 '</div>' +
 '<div class="packgo-head-row2">' +
 '<div class="packgo-ship-line">' + shipMethodBadgeHtml(order) + '</div>' +
-'<div class="packgo-klant">' + (flag || '') + klant + '</div>' +
+// Klantnaam + adres iets prominenter en centraal in de koprij getoond
+// (op verzoek van Pieter, 30-12-2026) - was alleen een kleine naam rechts.
+'<div class="scango-klant-block"><div class="scango-klant-naam">' + (flag || '') + klant + '</div>' + (adresRegel ? '<div class="scango-klant-adres">' + adresRegel + '</div>' : '') + '</div>' +
 '</div>' +
 '</div>' +
 (badgeHtml ? '<div class="scango-verify-summary">' + badgeHtml + '</div>' : '') +
@@ -3050,9 +3112,29 @@ scanGoOpenMenuIdx = null;
 renderScanGoOrder();
 }
 
+// Prominente foutmelding rechtsboven bij een verkeerd gescande productbarcode
+// (idem Sendcloud's "Verkeerde barcode gescand") - op verzoek van Pieter
+// (30-12-2026), ter vervanging van de kleine rode tekst die te makkelijk
+// werd gemist. Blijft staan tot er een nieuwe scan komt (goed of fout) of
+// tot er handmatig op gesloten wordt, met een auto-sluit na 6 seconden als
+// vangnet zodat hij niet blijft hangen als iemand doorscant.
+var scanGoErrorToastTimer = null;
+function showScanGoErrorToast(message) {
+var toast = document.getElementById('scanGoErrorToast');
+var msgEl = document.getElementById('scanGoErrorToastMsg');
+if (!toast || !msgEl) return;
+msgEl.textContent = message;
+toast.classList.add('open');
+if (scanGoErrorToastTimer) clearTimeout(scanGoErrorToastTimer);
+scanGoErrorToastTimer = setTimeout(hideScanGoErrorToast, 6000);
+}
+function hideScanGoErrorToast() {
+var toast = document.getElementById('scanGoErrorToast');
+if (toast) toast.classList.remove('open');
+if (scanGoErrorToastTimer) { clearTimeout(scanGoErrorToastTimer); scanGoErrorToastTimer = null; }
+}
+
 function handleScanGoItemScan(rawValue) {
-var errorBox = document.getElementById('scanGoItemScanError');
-if (errorBox) errorBox.textContent = '';
 if (!scanGoCurrent) return;
 // Eerst de leveranciersbarcode-koppeling checken (instellingenpaneel "Scan
 // en Go - leveranciersbarcodes"), VOOR we parseLejeanBarcode() (ons eigen
@@ -3068,7 +3150,7 @@ if (!scanGoCurrent) return;
 var leverancierArtikel = scanGoLeverancierBarcodeMap[String(rawValue || '').trim()];
 var decoded = leverancierArtikel ? { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue } : parseLejeanBarcode(rawValue);
 if (!decoded) {
-if (errorBox) errorBox.textContent = 'Onbekende of onleesbare barcode: "' + rawValue + '".';
+showScanGoErrorToast('Onbekende of onleesbare barcode: "' + rawValue + '".');
 return;
 }
 // Probeer eerst de volledige lezing (werkt voor gewichtsartikelen en voor
@@ -3092,11 +3174,12 @@ else if (p._scanned >= p._ordered) volMetDezeKandidaat = true;
 if (volMetDezeKandidaat) alMatchMaarVol = true;
 }
 if (matchIdx === -1) {
-if (errorBox) errorBox.textContent = alMatchMaarVol ?
+showScanGoErrorToast(alMatchMaarVol ?
 ('Dit artikel (' + gematchteCode + ') is al volledig gescand voor deze order.') :
-('Artikel ' + decoded.articleCode + ' hoort niet bij deze order.');
+('Artikel ' + decoded.articleCode + ' hoort niet bij deze order.'));
 return;
 }
+hideScanGoErrorToast();
 var p = scanGoCurrent.products[matchIdx];
 p._scanned++;
 if (decoded.weightGrams) p._lastWeight = decoded.weightGrams;
