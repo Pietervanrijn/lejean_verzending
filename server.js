@@ -459,6 +459,48 @@ function loadPackgoMedewerkers() {
 function savePackgoMedewerkers(data) {
   try { fs.writeFileSync(PACKGO_MEDEWERKERS_FILE, JSON.stringify(data)); } catch(e) { console.error('savePackgoMedewerkers error:', e.message); }
 }
+
+// --- "Scan en Go": instellingen voor itemverificatie bij het inpakken ----
+// Server-side opgeslagen (i.p.v. localStorage per werkstation) omdat dit een
+// bedrijfsbreed beleid is: elk inpakstation moet zich aan dezelfde regels
+// houden (zie Sendcloud-voorbeeld "Item controle" op pagina 2 van de
+// instellingen). Zelfde bestandspatroon als packgo-medewerkers hierboven.
+const SCANENGO_SETTINGS_FILE = DATA_DIR + '/scanengo-settings.json';
+const SCANENGO_SETTINGS_DEFAULTS = {
+  itemVerificatieEnabled: false,
+  // 'alleen_geverifieerd' | 'waarschuwing' | 'altijd'
+  labelBeleid: 'alleen_geverifieerd',
+  autoLabelBijLaatsteItem: false
+};
+function loadScanGoSettings() {
+  try {
+    const opgeslagen = JSON.parse(fs.readFileSync(SCANENGO_SETTINGS_FILE, 'utf8'));
+    return Object.assign({}, SCANENGO_SETTINGS_DEFAULTS, opgeslagen);
+  } catch(e) { return Object.assign({}, SCANENGO_SETTINGS_DEFAULTS); }
+}
+function saveScanGoSettings(data) {
+  try { fs.writeFileSync(SCANENGO_SETTINGS_FILE, JSON.stringify(data)); } catch(e) { console.error('saveScanGoSettings error:', e.message); }
+}
+let scanGoSettingsStore = loadScanGoSettings();
+
+// --- "Scan en Go": leveranciersbarcodes koppelen aan artikelcode ---------
+// Eén artikel (Lightspeed-artikelcode) kan meerdere leveranciersbarcodes
+// hebben (bv. dezelfde kalkoenfilet van twee leveranciers, elk met hun eigen
+// barcode op het etiket). Bewust niet in Lightspeed zelf opgeslagen (geen
+// apart EAN-veld daarvoor) maar hier als eigen koppeltabel: barcode (exacte
+// gescande string) -> artikelcode. Werkt naast parseLejeanBarcode() hierboven
+// (onze eigen DIGI/WinDigi-barcodes): bij het scannen wordt dat formaat eerst
+// geprobeerd, en pas als dat niet lukt wordt hier opgezocht (zie
+// handleScanGoItemScan in index.html).
+const LEVERANCIER_BARCODES_FILE = DATA_DIR + '/leverancier-barcodes.json';
+function loadLeverancierBarcodes() {
+  try { return JSON.parse(fs.readFileSync(LEVERANCIER_BARCODES_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveLeverancierBarcodes(data) {
+  try { fs.writeFileSync(LEVERANCIER_BARCODES_FILE, JSON.stringify(data)); } catch(e) { console.error('saveLeverancierBarcodes error:', e.message); }
+}
+let leverancierBarcodesStore = loadLeverancierBarcodes();
+
 // --- Afdrukopties: inpakstations + print-agent ---------------------------
 // Elk inpakstation heeft zijn eigen (netwerk)labelprinter (Zebra/Intermec,
 // aangesproken via IP - geen normale Windows/Mac-printerinstallatie). Omdat
@@ -2827,6 +2869,52 @@ const naam = decodeURIComponent(req.params.naam);
 if (!packgoMedewerkersStore[naam]) return res.status(404).json({ error: 'Medewerker niet gevonden.' });
 delete packgoMedewerkersStore[naam];
 savePackgoMedewerkers(packgoMedewerkersStore);
+res.json({ ok: true });
+});
+
+// --- Instellingenpaneel: "Scan en Go" - itemverificatiebeleid -------------
+app.get('/api/settings/scanengo', (req, res) => {
+res.json(scanGoSettingsStore);
+});
+
+app.post('/api/settings/scanengo', (req, res) => {
+const body = req.body || {};
+const toegestaneBeleiden = ['alleen_geverifieerd', 'waarschuwing', 'altijd'];
+const nieuw = {
+itemVerificatieEnabled: !!body.itemVerificatieEnabled,
+labelBeleid: toegestaneBeleiden.indexOf(body.labelBeleid) !== -1 ? body.labelBeleid : SCANENGO_SETTINGS_DEFAULTS.labelBeleid,
+autoLabelBijLaatsteItem: !!body.autoLabelBijLaatsteItem
+};
+scanGoSettingsStore = nieuw;
+saveScanGoSettings(scanGoSettingsStore);
+res.json({ ok: true, settings: scanGoSettingsStore });
+});
+
+// --- Instellingenpaneel: "Scan en Go" - leveranciersbarcodes koppelen ----
+app.get('/api/settings/leverancier-barcodes', (req, res) => {
+const lijst = Object.keys(leverancierBarcodesStore).map(function(barcode) {
+return { barcode: barcode, articleCode: leverancierBarcodesStore[barcode].articleCode, omschrijving: leverancierBarcodesStore[barcode].omschrijving || '' };
+}).sort(function(a, b) { return (a.articleCode - b.articleCode) || a.barcode.localeCompare(b.barcode); });
+res.json({ barcodes: lijst });
+});
+
+app.post('/api/settings/leverancier-barcodes', (req, res) => {
+const body = req.body || {};
+const barcode = body.barcode != null ? String(body.barcode).trim() : '';
+const articleCode = parseInt(body.articleCode, 10);
+const omschrijving = body.omschrijving != null ? String(body.omschrijving).trim() : '';
+if (!barcode) return res.status(400).json({ error: 'Barcode is verplicht.' });
+if (!articleCode || articleCode <= 0) return res.status(400).json({ error: 'Artikelcode moet een geldig nummer zijn.' });
+leverancierBarcodesStore[barcode] = { articleCode: articleCode, omschrijving: omschrijving };
+saveLeverancierBarcodes(leverancierBarcodesStore);
+res.json({ ok: true });
+});
+
+app.delete('/api/settings/leverancier-barcodes/:barcode', (req, res) => {
+const barcode = decodeURIComponent(req.params.barcode);
+if (!leverancierBarcodesStore[barcode]) return res.status(404).json({ error: 'Barcode niet gevonden.' });
+delete leverancierBarcodesStore[barcode];
+saveLeverancierBarcodes(leverancierBarcodesStore);
 res.json({ ok: true });
 });
 
