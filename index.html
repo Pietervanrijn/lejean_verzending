@@ -236,6 +236,33 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .afgehaald-list-method{font-size:11.5px;color:#777;flex-shrink:0;text-align:right;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .afgehaald-list-empty{padding:28px 20px;text-align:center;font-size:13px;color:#999}
 
+/* Scan & Go-thuisscherm overzicht (zie renderScanGoOverview() en de
+   toelichting bij #scanGoOverviewHeader in de HTML) - zelfde opzet als de
+   .afgehaald-list-* hierboven, bewust los gehouden (eigen prefix) omdat elk
+   tabblad in deze app zijn eigen CSS/functies heeft. */
+.scango-home-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:18px 0 4px}
+.scango-home-title{font-size:19px;font-weight:800;color:#0d3b66}
+.scango-home-subtitle{font-size:12.5px;color:#777;margin-top:2px}
+.scango-home-dagen{display:flex;gap:8px;flex-wrap:wrap}
+.scango-home-dag{background:#fff;border:1px solid #ddd;color:#333;font-size:12.5px;font-weight:700;padding:7px 16px;border-radius:999px;cursor:pointer}
+.scango-home-dag:hover{border-color:#0d3b66}
+.scango-home-dag-active{background:#1b1b1b;border-color:#1b1b1b;color:#fff}
+.scango-home-lists{display:flex;gap:18px;margin-top:16px;flex-wrap:wrap}
+.scango-home-list-col{flex:1 1 320px;min-width:280px;background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}
+.scango-home-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;border-bottom:1px solid #eaf2fc}
+.scango-home-list-title{font-size:14px;font-weight:700;color:#0d3b66}
+.scango-home-list-count{background:#eaf2fc;color:#0d3b66;font-weight:800;font-size:13px;border-radius:12px;padding:2px 12px;min-width:22px;text-align:center}
+.scango-home-list-col-pick .scango-home-list-count{background:#fdecea;color:#b71c1c}
+.scango-home-list-body{max-height:420px;overflow-y:auto}
+.scango-home-row{display:flex;align-items:center;gap:10px;padding:12px 20px;border-bottom:1px solid #f3f3f3}
+.scango-home-row:last-child{border-bottom:none}
+.scango-home-row-click{cursor:pointer}
+.scango-home-row-click:hover{background:#f7faff}
+.scango-home-row-order{font-weight:800;color:#0d3b66;font-size:13.5px;flex-shrink:0}
+.scango-home-row-klant{font-size:13px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;margin:0 4px}
+.scango-home-qty{font-size:11.5px;color:#777;flex-shrink:0;white-space:nowrap}
+.scango-home-list-empty{padding:28px 20px;text-align:center;font-size:13px;color:#999}
+
 .label-toolbar{background:#fff;border-radius:12px;padding:16px 24px;margin-bottom:20px;display:flex;align-items:center;gap:14px;box-shadow:0 2px 8px rgba(0,0,0,.08);flex-wrap:wrap}
 .label-search-input{background:#f8f9fa;border:1.5px solid #e0e0e0;border-radius:6px;padding:8px 18px;font-size:14px;color:#333;outline:none;min-width:240px;transition:border-color .2s;font-family:inherit}
 .label-search-input:focus{border-color:#f0821e}
@@ -596,6 +623,20 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div class="packgo-session-bar">Ingelogd als <b id="scanGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout(); updateScanGoGateVisibility();">Wisselen</button></div>
 </div>
+<!-- "Thuisscherm"-overzicht op verzoek van Pieter (30-12-2026, naar
+     voorbeeld van Sendcloud's "Inpakken"-scherm, zie screenshot): toont
+     welke orders voor de gekozen bezorgdag nog verwerkt moeten worden.
+     Verdwijnt zodra een order open staat (scanGoCurrent gezet, zie
+     loadScanGoOrder) en komt terug zodra die order klaar is (zie
+     scanGoCreateLabel) - zelfde aan/uit-logica als #scanGoOrderScanBox
+     hieronder. Inhoud wordt gevuld door renderScanGoOverview(). -->
+<div id="scanGoOverviewHeader" class="scango-home-header">
+<div class="scango-home-header-text">
+<div class="scango-home-title">Inpakken</div>
+<div class="scango-home-subtitle" id="scanGoOverviewSubtitle"></div>
+</div>
+<div class="scango-home-dagen" id="scanGoOverviewDagen"></div>
+</div>
 <div class="packgo-scan-box" id="scanGoOrderScanBox">
 <label for="scanGoOrderScanInput" class="packgo-scan-label">Scan de barcode op de pakbon, of typ het ordernummer</label>
 <div class="packgo-searchbar">
@@ -603,6 +644,16 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="packgo-search-btn" onclick="scanGoOrderManualSubmit()" title="Zoeken" aria-label="Zoeken">&#128269;</button>
 </div>
 <div id="scanGoOrderScanError" class="packgo-scan-error"></div>
+</div>
+<div id="scanGoOverviewLists" class="scango-home-lists">
+<div class="scango-home-list-col">
+<div class="scango-home-list-head"><span class="scango-home-list-title">Nog in te pakken</span><span class="scango-home-list-count" id="scanGoOverviewPakCount">0</span></div>
+<div class="scango-home-list-body" id="scanGoOverviewPakBody"></div>
+</div>
+<div class="scango-home-list-col scango-home-list-col-pick">
+<div class="scango-home-list-head"><span class="scango-home-list-title">Nog te orderpicken</span><span class="scango-home-list-count" id="scanGoOverviewPickCount">0</span></div>
+<div class="scango-home-list-body" id="scanGoOverviewPickBody"></div>
+</div>
 </div>
 <!-- Op verzoek van Pieter (30-12-2026): zodra een order open staat, is elke
      scan sowieso een productbarcode (idem Sendcloud) - er is dan geen
@@ -1020,6 +1071,11 @@ if (checkedNums.indexOf(cb.getAttribute('data-num')) !== -1) cb.checked = true;
 updateSelection();
 }
 if (updatedEl) updatedEl.textContent = 'Bijgewerkt: ' + new Date().toLocaleTimeString('nl-NL');
+// Scan & Go-thuisscherm (zie renderScanGoOverview) meeverversen zolang er
+// geen order open staat - anders blijft dat overzicht tot 60s (de
+// automatische ververscyclus) achterlopen op nieuw binnengekomen orders of
+// zojuist geprinte pakbonnen.
+if (!scanGoCurrent) renderScanGoOverview();
 } catch(err) {
 document.getElementById('errorBox').innerHTML = '<div class="error-box">Fout: ' + err.message + '</div>';
 document.getElementById('ordersContainer').innerHTML = '<div class="empty"><div class="empty-icon">&#10060;</div><p>Kon orders niet ophalen</p></div>';
@@ -2938,6 +2994,130 @@ var sessionNaam = document.getElementById('scanGoSessionNaam');
 if (gate) gate.style.display = naam ? 'none' : 'block';
 if (main) main.style.display = naam ? 'block' : 'none';
 if (sessionNaam) sessionNaam.textContent = naam || '';
+if (naam && !scanGoCurrent) renderScanGoOverview();
+}
+
+// Thuisscherm-overzicht "nog in te pakken"/"nog te orderpicken" (zie
+// toelichting bij #scanGoOverviewHeader in de HTML). Onthoudt de gekozen
+// bezorgdag in scanGoOverviewSelectedDag zodat die blijft staan bij een
+// automatische ververs (loadOrders, elke 60s) en bij het sluiten van een
+// order - alleen als die dag geen bestellingen meer heeft (allemaal klaar,
+// of de dag is uit allOrders verdwenen) valt dit terug op de eerstvolgende
+// dag.
+var scanGoOverviewSelectedDag = null;
+
+function scanGoOverviewDagSleutel(d) {
+return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+
+function capitalizeFirstLetter(s) {
+return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function scanGoOverviewRowHtml(o, clickable) {
+var klant = escapeHtml(o._klant || o.addressShippingName || o.email || 'Onbekende klant');
+var key = resolveCarrierKey(o);
+var info = CARRIER_INFO[key] || CARRIER_INFO.onbekend;
+var chipHtml = info.logo
+  ? '<div class="carrier-chip carrier-chip-logo"><img class="carrier-logo" src="' + info.logo + '" alt="' + escapeHtml(info.naam) + '"><span>' + escapeHtml(info.naam) + '</span></div>'
+  : '<div class="carrier-chip" style="background:' + info.kleur + '1a;color:' + info.kleur + '"><span class="carrier-icon">' + info.icoon + '</span>' + escapeHtml(info.naam) + '</div>';
+var qty = o.quantityOrdered;
+var qtyHtml = qty ? '<span class="scango-home-qty">' + qty + ' stuk' + (qty === 1 ? '' : 's') + '</span>' : '';
+var ordNummer = escapeHtml(String(o._ordNummer || o.number || ''));
+var rowClass = clickable ? 'scango-home-row scango-home-row-click' : 'scango-home-row';
+var clickAttr = clickable ? ' onclick="scanGoOverviewOpenOrder(\'' + ordNummer + '\')" role="button" tabindex="0"' : '';
+return '<div class="' + rowClass + '"' + clickAttr + '>' +
+  '<span class="scango-home-row-order">' + ordNummer + '</span>' +
+  '<span class="scango-home-row-klant">' + klant + '</span>' +
+  chipHtml + qtyHtml +
+  '</div>';
+}
+
+// Bouwt het overzicht op uit allOrders: groepeert alle nog openstaande
+// ("inkomend") orders per bezorgdag (datum uit de verzendmethode-tekst,
+// zelfde parseDateFromMethod als de "samen verpakken"-alert), en splitst de
+// geselecteerde dag in twee lijsten op _printStatus:
+// - "Nog in te pakken": pakbon is al geprint, order is dus opgehaald uit het
+//   magazijn en klaar om via Scan & Go te worden ingepakt/geverifieerd.
+// - "Nog te orderpicken": pakbon is nog NIET geprint - deze orders moeten
+//   eerst nog (via "Inkomende orders") een pakbon krijgen voordat ze
+//   opgehaald/ingepakt kunnen worden.
+// Orders met _printStatus 'beide' (label al aangemaakt, dus al verzonden)
+// horen nergens meer in dit werkoverzicht thuis en worden weggelaten.
+function renderScanGoOverview() {
+var dagenEl = document.getElementById('scanGoOverviewDagen');
+var subtitleEl = document.getElementById('scanGoOverviewSubtitle');
+var pakCountEl = document.getElementById('scanGoOverviewPakCount');
+var pakBodyEl = document.getElementById('scanGoOverviewPakBody');
+var pickCountEl = document.getElementById('scanGoOverviewPickCount');
+var pickBodyEl = document.getElementById('scanGoOverviewPickBody');
+if (!dagenEl || !subtitleEl || !pakCountEl || !pakBodyEl || !pickCountEl || !pickBodyEl) return;
+
+var groepen = {};
+allOrders.forEach(function(o) {
+if ((o._orderStatus || 'inkomend') !== 'inkomend') return;
+if ((o._printStatus || 'geen') === 'beide') return;
+var datum = parseDateFromMethod(o._shippingMethod || '', new Date());
+if (!datum) return;
+var key = scanGoOverviewDagSleutel(datum);
+if (!groepen[key]) groepen[key] = { datum: datum, orders: [] };
+groepen[key].orders.push(o);
+});
+var dagKeys = Object.keys(groepen).sort(function(a, b) { return groepen[a].datum - groepen[b].datum; });
+
+if (!dagKeys.length) {
+dagenEl.innerHTML = '';
+subtitleEl.textContent = 'Geen openstaande bestellingen met een herkenbare bezorgdatum';
+pakCountEl.textContent = '0';
+pickCountEl.textContent = '0';
+pakBodyEl.innerHTML = '<div class="scango-home-list-empty">Niets te zien</div>';
+pickBodyEl.innerHTML = '<div class="scango-home-list-empty">Niets te zien</div>';
+return;
+}
+if (!scanGoOverviewSelectedDag || !groepen[scanGoOverviewSelectedDag]) scanGoOverviewSelectedDag = dagKeys[0];
+
+dagenEl.innerHTML = dagKeys.map(function(key) {
+var label = capitalizeFirstLetter(groepen[key].datum.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }));
+var cls = (key === scanGoOverviewSelectedDag) ? 'scango-home-dag scango-home-dag-active' : 'scango-home-dag';
+return '<button type="button" class="' + cls + '" onclick="scanGoOverviewSelectDag(\'' + key + '\')">' + escapeHtml(label) + '</button>';
+}).join('');
+
+var geselecteerd = groepen[scanGoOverviewSelectedDag];
+var datumTxt = capitalizeFirstLetter(geselecteerd.datum.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }));
+var nogInTePakken = geselecteerd.orders.filter(function(o) { return (o._printStatus || 'geen') === 'pakbon'; });
+var nogTeOrderpicken = geselecteerd.orders.filter(function(o) { return (o._printStatus || 'geen') === 'geen'; });
+var sorteerOpOrdNummer = function(a, b) { return String(a._ordNummer || a.number || '').localeCompare(String(b._ordNummer || b.number || ''), 'nl', { numeric: true }); };
+nogInTePakken.sort(sorteerOpOrdNummer);
+nogTeOrderpicken.sort(sorteerOpOrdNummer);
+
+subtitleEl.textContent = datumTxt + ' \u00b7 ' + nogInTePakken.length + ' nog in te pakken, ' + nogTeOrderpicken.length + ' nog te orderpicken';
+pakCountEl.textContent = nogInTePakken.length;
+pickCountEl.textContent = nogTeOrderpicken.length;
+pakBodyEl.innerHTML = nogInTePakken.length ? nogInTePakken.map(function(o) { return scanGoOverviewRowHtml(o, true); }).join('') : '<div class="scango-home-list-empty">Niets meer in te pakken</div>';
+pickBodyEl.innerHTML = nogTeOrderpicken.length ? nogTeOrderpicken.map(function(o) { return scanGoOverviewRowHtml(o, false); }).join('') : '<div class="scango-home-list-empty">Niets meer te orderpicken</div>';
+}
+
+function scanGoOverviewSelectDag(key) {
+scanGoOverviewSelectedDag = key;
+renderScanGoOverview();
+}
+
+// Klikken op een order in "Nog in te pakken" opent 'm in Scan & Go, alsof de
+// pakbon gescand is (zelfde functie als handleScanGoOrderScan hieronder
+// gebruikt) - zo kan een medewerker ook zonder barcodescanner een order
+// kiezen. "Nog te orderpicken"-orders zijn bewust niet klikbaar: daar moet
+// eerst de pakbon nog geprint worden (via "Inkomende orders"), Scan & Go kan
+// daar nog niets mee.
+async function scanGoOverviewOpenOrder(ordNummer) {
+if (scanGoCurrent || scanGoBusy) return;
+var order = allOrders.find(function(o) { return String(o._ordNummer || o.number) === String(ordNummer); });
+if (!order) return;
+scanGoBusy = true;
+try {
+await loadScanGoOrder(order);
+} finally {
+scanGoBusy = false;
+}
 }
 
 function openScanGoInfoModal() { document.getElementById('scanGoInfoModal').classList.add('open'); }
@@ -2975,9 +3155,14 @@ scanGoCurrent = { order: order, products: products, autoService: bepaalTrunkrsSe
 scanGoOpenMenuIdx = null;
 // Order staat nu open - vanaf hier is elke scan een productbarcode (idem
 // Sendcloud), dus de pakbon-scanbalk verdwijnt (zie toelichting bij
-// #scanGoOrderScanBox in de HTML).
+// #scanGoOrderScanBox in de HTML). Het thuisscherm-overzicht (zelfde
+// toelichting) verdwijnt om dezelfde reden mee.
 var scanBox = document.getElementById('scanGoOrderScanBox');
 if (scanBox) scanBox.style.display = 'none';
+var overviewHeader = document.getElementById('scanGoOverviewHeader');
+var overviewLists = document.getElementById('scanGoOverviewLists');
+if (overviewHeader) overviewHeader.style.display = 'none';
+if (overviewLists) overviewLists.style.display = 'none';
 renderScanGoOrder();
 } catch(e) {
 resultBox.innerHTML = '<div class="packgo-card"><div class="packgo-error-box">Kon producten niet ophalen: ' + escapeHtml(e.message) + '</div></div>';
@@ -3241,10 +3426,18 @@ scanGoCurrent = null;
 scanGoOpenMenuIdx = null;
 var resultBox = document.getElementById('scanGoResult');
 if (resultBox) resultBox.innerHTML = '';
-// Order is klaar - de pakbon-scanbalk komt terug voor de volgende order
-// (zie toelichting bij #scanGoOrderScanBox in de HTML).
+// Order is klaar - de pakbon-scanbalk en het thuisscherm-overzicht komen
+// terug voor de volgende order (zie toelichting bij #scanGoOrderScanBox en
+// #scanGoOverviewHeader in de HTML). Overzicht ook meteen verversen: de
+// zojuist afgeronde order (nu _printStatus 'beide') moet meteen uit "Nog in
+// te pakken" verdwijnen i.p.v. pas bij de volgende automatische ververs.
 var scanBox = document.getElementById('scanGoOrderScanBox');
 if (scanBox) scanBox.style.display = '';
+var overviewHeader = document.getElementById('scanGoOverviewHeader');
+var overviewLists = document.getElementById('scanGoOverviewLists');
+if (overviewHeader) overviewHeader.style.display = '';
+if (overviewLists) overviewLists.style.display = '';
+renderScanGoOverview();
 var orderInput = document.getElementById('scanGoOrderScanInput');
 if (orderInput) setTimeout(function() { orderInput.focus(); }, 0);
 }
