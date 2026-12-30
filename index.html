@@ -507,9 +507,9 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <option value="naam">Klantnaam</option>
 </select>
 <select class="filter-select" id="labelDateFieldSelect" onchange="setLabelDateField(this.value)" title="Op welke datum het periodefilter hiernaast toepast">
-<option value="label" selected>Op aanmaakdatum label</option>
-<option value="aanmaak">Op aanmaakdatum bestelling</option>
-<option value="levering">Op leverdatum</option>
+<option value="label" selected>Op aanmaakdatum label (lokaal)</option>
+<option value="aanmaak">Op aanmaakdatum label (Trunkrs)</option>
+<option value="levering">Op leverdatum (Trunkrs)</option>
 </select>
 <select class="filter-select" id="labelDateSelect" onchange="setLabelDateRange(this.value)">
 <option value="1">Vandaag</option>
@@ -4099,14 +4099,52 @@ var cutoff = startOfToday.getTime() - (days - 1) * 86400000;
 return timestampMs >= cutoff;
 }
 
-// Haalt de leverdatum (bezorgdatum) van een order op als Date, of null als de
-// verzendmethode-tekst geen datum bevat - zelfde parseDateFromMethod als de
-// "samen verpakken"-alert en het Scan & Go-thuisscherm, met de
-// orderaanmaakdatum als referentiejaar (i.p.v. "nu"): een label van maanden
-// geleden moet zijn leverdatum in het jaar van de order zelf krijgen, niet in
-// het huidige jaar (zelfde reden als parseGewenst() hierboven dat al doet).
+// Haalt de leverdatum (bezorgdatum) van een order op als Date, of null als
+// die nergens uit af te leiden is. Op verzoek van Pieter (30-12-2026) komt
+// dit nu bij voorkeur uit de Trunkrs-API zelf: het daadwerkelijk geboekte
+// tijdvak (tl.timeSlot.deliveryWindow.start, meegestuurd in de respons van
+// POST /shipments en ververst via /api/trunkrs/refresh-statuses) is de
+// datum waarop Trunkrs de zending ECHT heeft ingepland, i.p.v. een gok op
+// basis van de vrije verzendmethode-tekst. Alleen als dat (nog) ontbreekt -
+// bv. een order die nog geen label heeft, of een zeer oud label van vóór we
+// timeSlot opsloegen - valt dit terug op de oude parseDateFromMethod-gok,
+// zelfde functie als de "samen verpakken"-alert en het Scan & Go-thuisscherm
+// gebruiken, met de orderaanmaakdatum als referentiejaar (i.p.v. "nu"): een
+// label van maanden geleden moet zijn leverdatum in het jaar van de order
+// zelf krijgen, niet in het huidige jaar (zelfde reden als parseGewenst()
+// hierboven dat al doet).
 function getOrderLeverDatum(o) {
+var tl = o._trunkrsLabel;
+var startIso = tl && tl.timeSlot && tl.timeSlot.deliveryWindow && tl.timeSlot.deliveryWindow.start;
+if (startIso) {
+var viaTrunkrs = new Date(startIso);
+if (!isNaN(viaTrunkrs.getTime())) return viaTrunkrs;
+}
 return parseDateFromMethod(o._shippingMethod || '', o.createdAt ? new Date(o.createdAt) : new Date());
+}
+
+// Haalt de aanmaakdatum van het verzendlabel zelf op als Date, of null. Op
+// verzoek van Pieter (30-12-2026) uit de Trunkrs-API i.p.v. onze eigen
+// serverklok: tl.state.timestamp is het tijdstip dat Trunkrs zelf bij de
+// (laatst bekende) status van de zending vermeldt - direct na aanmaken is
+// dat het moment waarop Trunkrs de zending heeft verwerkt (state.code
+// DATA_PROCESSED e.d.), dus feitelijk de "echte" aanmaakdatum van het label
+// volgens de vervoerder zelf. tl.createdAt (ons eigen tijdstip van vlak
+// vóór de aanroep naar Trunkrs) blijft de terugval voor het zeldzame geval
+// dat Trunkrs geen state/timestamp teruggeeft.
+function getLabelAanmaakDatumTrunkrs(o) {
+var tl = o._trunkrsLabel;
+if (!tl) return null;
+var tsIso = tl.state && tl.state.timestamp;
+if (tsIso) {
+var viaTrunkrs = new Date(tsIso);
+if (!isNaN(viaTrunkrs.getTime())) return viaTrunkrs;
+}
+if (tl.createdAt) {
+var viaLokaal = new Date(tl.createdAt);
+if (!isNaN(viaLokaal.getTime())) return viaLokaal;
+}
+return null;
 }
 
 // Geeft voor het datumbereik-filter (zie labelDateField/setLabelDateField)
@@ -4115,7 +4153,7 @@ return parseDateFromMethod(o._shippingMethod || '', o.createdAt ? new Date(o.cre
 // "label" hieronder - zo'n order valt dan simpelweg buiten elk periodefilter
 // behalve "Aangepaste periode" zonder ingevulde van/t-m-datums).
 function getOrderDateFieldTimestamp(o, field) {
-if (field === 'aanmaak') return o.createdAt ? new Date(o.createdAt).getTime() : 0;
+if (field === 'aanmaak') { var a = getLabelAanmaakDatumTrunkrs(o); return a ? a.getTime() : 0; }
 if (field === 'levering') { var d = getOrderLeverDatum(o); return d ? d.getTime() : 0; }
 var tl = o._trunkrsLabel;
 return tl && tl.createdAt ? new Date(tl.createdAt).getTime() : 0;
@@ -4296,12 +4334,14 @@ var postcode = o.addressShippingZipcode || o.addressBillingZipcode || '';
 var trackUrl = trunkrsTrackingUrl(tl.trunkrsNr, postcode);
 var trackHtml = tl.trunkrsNr ? (trackUrl ? '<a class="tracking-link" href="' + trackUrl + '" target="_blank" rel="noopener">' + escapeHtml(tl.trunkrsNr) + '</a>' : escapeHtml(tl.trunkrsNr)) : '-';
 var datumLabel = escapeHtml(formatLabelDateTime(tl.createdAt));
-// Op verzoek van Pieter (30-12-2026): naast "Datum label" (hierboven, wanneer
-// het verzendlabel is aangemaakt) ook de orderaanmaakdatum en de leverdatum
-// als eigen kolom - zelfde korte dd-mm-jjjj-notatie als de "Inkomend"-tabel,
-// en zelfde leverdatum-herkenning (getOrderLeverDatum) als het Scan & Go-
-// thuisscherm/de "samen verpakken"-alert.
-var aanmaakDatum = o.createdAt ? escapeHtml(new Date(o.createdAt).toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
+// Op verzoek van Pieter (30-12-2026): naast "Datum label" (hierboven, onze
+// eigen serverklok op het moment van aanmaken) ook de aanmaakdatum van het
+// label zoals Trunkrs die zelf vermeldt (getLabelAanmaakDatumTrunkrs) en de
+// leverdatum, beide bij voorkeur rechtstreeks uit de Trunkrs-API i.p.v.
+// lokale/geraden waarden - zelfde korte dd-mm-jjjj-notatie als de
+// "Inkomend"-tabel.
+var aanmaakDatumObj = getLabelAanmaakDatumTrunkrs(o);
+var aanmaakDatum = aanmaakDatumObj ? escapeHtml(aanmaakDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
 var leverDatumObj = getOrderLeverDatum(o);
 var leverDatum = leverDatumObj ? escapeHtml(leverDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
 var printedBy = tl.printedBy ? '<span class="printed-by">' + escapeHtml(tl.printedBy) + '</span>' : '<span class="printed-by niet-geprint">Nog niet geprint</span>';
