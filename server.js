@@ -4,6 +4,7 @@ const axios = require('axios');
 const fs = require('fs');
 const crypto = require('crypto');
 const { PDFDocument, degrees } = require('pdf-lib');
+const { OAuth2Client } = require('google-auth-library');
 // --- Eenmalige Chrome-aanwezigheid-check bij opstarten (puppeteer-printen) --
 // Diagnostiek voor het terugkerende "Could not find Chrome"-probleem: logt
 // bij elke opstart keihard of Puppeteer's Chrome daadwerkelijk bestaat op de
@@ -106,14 +107,34 @@ const TRUNKRS_DELIVERED_CODES = ['SHIPMENT_DELIVERED', 'SHIPMENT_DELIVERED_TO_NE
 // packgoMedewerkersStore verderop, samen met de andere status-bestanden.
 
 // --- Toegangsbeveiliging -----------------------------------------------
-// Deze app toonde tot nu toe klantgegevens en liet acties (o.a. het
-// versturen van "klaar om op te halen"-mails) uitvoeren zonder enige
-// login. Onderstaande middleware sluit de hele app af met HTTP Basic Auth.
-// Vereist APP_USERNAME + APP_PASSWORD als environment variabelen (in
-// Railway: Variables-tab). Zonder deze variabelen weigert de server elk
-// verzoek in plaats van open te blijven staan (fail closed).
-const APP_USERNAME = process.env.APP_USERNAME;
-const APP_PASSWORD = process.env.APP_PASSWORD;
+// Deze app toonde eerst klantgegevens en liet acties uitvoeren zonder enige
+// login, en draaide daarna een tijd achter één gedeeld HTTP Basic Auth-
+// wachtwoord (APP_USERNAME/APP_PASSWORD) voor de hele app. Op verzoek van
+// Pieter (31-12-2026) is dat vervangen door een echte inlogpagina (/login,
+// zie login.html) met twee rollen:
+//  - "admin": inloggen met Google ("Inloggen met Google"), getoetst tegen de
+//    ADMIN_EMAILS-lijst hieronder. Ziet de hele app, net als voorheen.
+//  - "inpakker": eenvoudige naam+pincode-inlog, met dezelfde namen/pincodes
+//    als het bestaande Pack & Go-medewerkerspaneel (packgoMedewerkersStore,
+//    zie verderop) - geen nieuwe lijst om te onderhouden. Komt na inloggen
+//    direct op Pack & Go/Scan & Go terecht; de andere tabbladen en het
+//    instellingenpaneel worden in index.html verborgen voor deze rol.
+//    Dit is bewust alleen een UI-niveau-scheiding: de onderliggende
+//    API-routes (bv. /api/orders) checken niet apart op rol, dus een
+//    inpakmedewerker die dat bewust zou proberen te omzeilen zou nog bij
+//    data van andere tabbladen kunnen. Pieter heeft dit afgewogen tegen een
+//    volledig aparte pagina+databeveiliging en expliciet voor deze lichtere
+//    aanpak gekozen (past beter bij de schaal van de app).
+//
+// De sessie zelf is een door de server ondertekend cookie (HMAC-SHA256 met
+// SESSION_SECRET) - geen database of sessiestore nodig, dus overleeft dit
+// ook een Railway-redeploy probleemloos, zelfde lichte aanpak als de rest
+// van deze app (vergelijk de losse JSON-bestanden op DATA_DIR).
+const SESSION_SECRET = process.env.SESSION_SECRET;
+const SESSION_COOKIE_NAME = 'lj_session';
+const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 dagen
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map(function(e) { return e.trim().toLowerCase(); }).filter(Boolean);
 
 function safeEqual(a, b) {
   const bufA = Buffer.from(String(a));
@@ -122,31 +143,159 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function base64urlEncode(str) {
+  return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function base64urlDecode(str) {
+  let s = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return Buffer.from(s, 'base64').toString('utf8');
+}
+// Ondertekent een sessie-payload (rol + naam/e-mail + vervaldatum) tot één
+// cookie-waarde "payload.handtekening". Geen aparte opslag nodig: de server
+// hoeft bij elk verzoek alleen de handtekening opnieuw te berekenen en te
+// vergelijken (safeEqual hierboven, dus ook hier timing-safe).
+function signSession(data) {
+  const payload = base64urlEncode(JSON.stringify(data));
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  return payload + '.' + sig;
+}
+function verifySessionToken(token) {
+  if (!token || !SESSION_SECRET) return null;
+  const dot = token.lastIndexOf('.');
+  if (dot === -1) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  if (!safeEqual(sig, expected)) return null;
+  let data;
+  try { data = JSON.parse(base64urlDecode(payload)); } catch (e) { return null; }
+  if (!data || typeof data.exp !== 'number' || Date.now() > data.exp) return null;
+  return data;
+}
+function parseCookies(req) {
+  const header = req.headers.cookie;
+  const out = {};
+  if (!header) return out;
+  header.split(';').forEach(function(part) {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try { out[key] = decodeURIComponent(val); } catch (e) { out[key] = val; }
+  });
+  return out;
+}
+function getSession(req) {
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+}
+// "Secure" mag niet gezet worden als een verzoek niet via https binnenkomt
+// (bv. lokaal testen op http://127.0.0.1) - de browser negeert het cookie
+// dan namelijk helemaal. req.secure klopt ook achter Railway's proxy dankzij
+// "trust proxy" hierboven (zelfde reden als bij het print-agent-scriptje).
+function setSessionCookie(req, res, data) {
+  const exp = Date.now() + SESSION_MAX_AGE_MS;
+  const token = signSession(Object.assign({}, data, { exp: exp }));
+  const secureAttr = req.secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', SESSION_COOKIE_NAME + '=' + encodeURIComponent(token) + '; HttpOnly' + secureAttr + '; SameSite=Lax; Path=/; Max-Age=' + Math.floor(SESSION_MAX_AGE_MS / 1000));
+}
+function clearSessionCookie(req, res) {
+  const secureAttr = req.secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', SESSION_COOKIE_NAME + '=; HttpOnly' + secureAttr + '; SameSite=Lax; Path=/; Max-Age=0');
+}
+
+const googleOAuthClient = new OAuth2Client(GOOGLE_CLIENT_ID);
+
+// Paden die zonder sessie bereikbaar moeten zijn: de inlogpagina zelf en de
+// handvol endpoints die ze nodig heeft (Google-cliënt-ID ophalen, de lijst
+// inpaknamen voor de dropdown, en de twee inlog-acties zelf).
+const PUBLIC_AUTH_PATHS = ['/login', '/api/auth/config', '/api/auth/inpak-namen', '/api/auth/google', '/api/auth/inpakker'];
+
 // De print-agent (het kleine programmaatje dat op elk inpakstation draait,
-// zie print-stations verderop) heeft geen kantoor-Basic-Auth-wachtwoord -
-// die draait onbeheerd op een gedeelde pc. Elk station krijgt in plaats
-// daarvan een eigen smal token (alleen bruikbaar voor zijn eigen printjobs).
-// Daarom slaan deze paden de Basic Auth hieronder over en hebben ze hun
-// eigen requirePrintAgentToken-check (zie bij de print-station routes).
+// zie print-stations verderop) heeft geen eigen sessie-cookie - die draait
+// onbeheerd op een gedeelde pc. Elk station krijgt in plaats daarvan een
+// eigen smal token (alleen bruikbaar voor zijn eigen printjobs). Daarom
+// slaan deze paden de sessiecheck hieronder over en hebben ze hun eigen
+// requirePrintAgentToken-check (zie bij de print-station routes).
 app.use((req, res, next) => {
   if (req.path.indexOf('/api/print-agent/') === 0) return next();
-  if (!APP_USERNAME || !APP_PASSWORD) {
-    console.error('APP_USERNAME/APP_PASSWORD zijn niet ingesteld: alle verzoeken worden geweigerd. Zet deze env vars in Railway.');
-    return res.status(503).send('Server niet geconfigureerd: ontbrekende inloggegevens.');
+  if (PUBLIC_AUTH_PATHS.indexOf(req.path) !== -1) return next();
+  if (!SESSION_SECRET) {
+    console.error('SESSION_SECRET is niet ingesteld: alle verzoeken worden geweigerd. Zet deze env var in Railway.');
+    return res.status(503).send('Server niet geconfigureerd: ontbrekende SESSION_SECRET.');
   }
-  const header = req.headers.authorization || '';
-  const [scheme, encoded] = header.split(' ');
-  if (scheme === 'Basic' && encoded) {
-    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    const sep = decoded.indexOf(':');
-    const user = sep >= 0 ? decoded.slice(0, sep) : decoded;
-    const pass = sep >= 0 ? decoded.slice(sep + 1) : '';
-    if (safeEqual(user, APP_USERNAME) && safeEqual(pass, APP_PASSWORD)) {
-      return next();
+  const session = getSession(req);
+  if (!session) {
+    const wantsHtml = (req.headers.accept || '').indexOf('text/html') !== -1;
+    if (wantsHtml) return res.redirect('/login');
+    return res.status(401).json({ error: 'Niet ingelogd.' });
+  }
+  req.ljSession = session;
+  next();
+});
+
+app.get('/login', (req, res) => res.sendFile(__dirname + '/login.html'));
+
+app.get('/api/auth/config', (req, res) => {
+  res.json({ googleClientId: GOOGLE_CLIENT_ID || null });
+});
+
+// Alleen de namen (geen pincodes!) uit het Pack & Go-medewerkerspaneel, voor
+// de naam-dropdown op de inlogpagina - die pagina heeft nog geen sessie.
+app.get('/api/auth/inpak-namen', (req, res) => {
+  const namen = Object.keys(packgoMedewerkersStore).sort(function(a, b) { return a.localeCompare(b); });
+  res.json({ namen: namen });
+});
+
+app.get('/api/auth/session', (req, res) => {
+  const session = getSession(req);
+  if (!session) return res.status(401).json({ role: null });
+  res.json({ role: session.role, naam: session.naam || null, email: session.email || null });
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  const { credential } = req.body || {};
+  if (!credential) return res.status(400).json({ error: 'Geen Google-token ontvangen.' });
+  if (!GOOGLE_CLIENT_ID) return res.status(503).json({ error: 'Google-login is niet geconfigureerd (GOOGLE_CLIENT_ID ontbreekt in Railway).' });
+  try {
+    const ticket = await googleOAuthClient.verifyIdToken({ idToken: credential, audience: GOOGLE_CLIENT_ID });
+    const payload = ticket.getPayload();
+    const email = payload && payload.email ? String(payload.email).toLowerCase() : '';
+    if (!payload || !payload.email_verified || !email || ADMIN_EMAILS.indexOf(email) === -1) {
+      return res.status(403).json({ error: 'Dit Google-account heeft geen toegang tot LJ Verzending.' });
     }
+    setSessionCookie(req, res, { role: 'admin', email: email });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('Google-login mislukt:', e.message);
+    res.status(401).json({ error: 'Google-inloggen mislukt.' });
   }
-  res.set('WWW-Authenticate', 'Basic realm="LJ Verzending"');
-  return res.status(401).send('Inloggen vereist.');
+});
+
+// "Algemeen" is een generieke inpak-optie zonder persoonlijke attributie
+// (bv. voor losse/tijdelijke hulp) en heeft daarom bewust geen pincode nodig
+// - net als op het voorbeeldscherm dat Pieter aanleverde (31-12-2026).
+app.post('/api/auth/inpakker', (req, res) => {
+  const { naam, pincode } = req.body || {};
+  const naamTrimmed = naam != null ? String(naam).trim() : '';
+  if (!naamTrimmed) return res.status(400).json({ error: 'Kies een naam.' });
+  if (naamTrimmed === 'Algemeen') {
+    setSessionCookie(req, res, { role: 'inpakker', naam: 'Algemeen' });
+    return res.json({ ok: true });
+  }
+  const pinTrimmed = pincode != null ? String(pincode).trim() : '';
+  const echtePin = packgoMedewerkersStore[naamTrimmed];
+  if (!echtePin || !pinTrimmed || !safeEqual(echtePin, pinTrimmed)) {
+    return res.status(401).json({ error: 'Onjuiste pincode.' });
+  }
+  setSessionCookie(req, res, { role: 'inpakker', naam: naamTrimmed });
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
 });
 // -------------------------------------------------------------------------
 
