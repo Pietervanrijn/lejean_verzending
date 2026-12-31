@@ -3507,6 +3507,7 @@ id: nieuwArtikelscanId(),
 raw: raw,
 matchType: match.matchType,
 articleCode: match.articleCode,
+articleCodeAlt: match.articleCodeAlt != null ? match.articleCodeAlt : null,
 weightGrams: match.weightGrams,
 scannedAt: new Date().toISOString(),
 scannedDoor: (req.ljSession && (req.ljSession.naam || req.ljSession.email)) || 'onbekend'
@@ -3556,24 +3557,38 @@ const ongematched = [];
 (s.scans || []).forEach(function(scan) {
 if (!scan.articleCode) { ongematched.push(scan); return; }
 const key = String(scan.articleCode);
-if (!perArtikel[key]) perArtikel[key] = { articleCode: scan.articleCode, gescand: 0, scans: [] };
+if (!perArtikel[key]) perArtikel[key] = { articleCode: scan.articleCode, articleCodeAlt: (scan.articleCodeAlt != null ? scan.articleCodeAlt : null), gescand: 0, scans: [] };
 perArtikel[key].gescand += 1;
 perArtikel[key].scans.push(scan.id);
 });
+// Zelfde aanpak als handleScanGoItemScan in index.html: eerst de volledige
+// 5-cijferige lezing proberen, en pas als die niet in Lightspeed bestaat de
+// 4-cijferige variant (nodig bij stuksartikelen zonder gewicht - zie de
+// toelichting bij parseLejeanBarcodeServer). Zo hoeven we niet te gokken
+// welke lezing klopt: we kijken gewoon welke van de twee daadwerkelijk een
+// variant oplevert.
 const regels = await mapWithConcurrency(Object.values(perArtikel), 4, async function(regel) {
 let variant = null;
 let variantFout = null;
+let effectieveCode = regel.articleCode;
 try { variant = await fetchLightspeedVariantByArticleCode(regel.articleCode); } catch(e) { variantFout = e.response ? ('HTTP ' + e.response.status) : e.message; }
+if (!variant && !variantFout && regel.articleCodeAlt != null && regel.articleCodeAlt !== regel.articleCode) {
+try {
+const altVariant = await fetchLightspeedVariantByArticleCode(regel.articleCodeAlt);
+if (altVariant) { variant = altVariant; effectieveCode = regel.articleCodeAlt; }
+} catch(e) { variantFout = e.response ? ('HTTP ' + e.response.status) : e.message; }
+}
 const huidigeVoorraad = variant ? (variant.stockLevel != null ? variant.stockLevel : variant.stock) : null;
 let openOrderInfo = { aantal: 0, orders: [] };
 if (s.type === 'vervangen') {
-try { openOrderInfo = await getOpenOrderQuantityForArticle(regel.articleCode); } catch(e) { /* best effort */ }
+try { openOrderInfo = await getOpenOrderQuantityForArticle(effectieveCode); } catch(e) { /* best effort */ }
 }
 const nieuweVoorraad = s.type === 'vervangen'
 ? Math.max(0, regel.gescand - openOrderInfo.aantal)
 : (huidigeVoorraad != null ? huidigeVoorraad + regel.gescand : null);
 return {
-articleCode: regel.articleCode,
+articleCode: effectieveCode,
+gescandeCode: effectieveCode !== regel.articleCode ? regel.articleCode : null,
 titel: variant ? [variant.product && variant.product.title, variant.title].filter(Boolean).join(' - ') : null,
 gevondenInLightspeed: !!variant,
 variantId: variant ? variant.id : null,
