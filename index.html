@@ -378,6 +378,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .scango-settings-checkbox-row input{margin-top:3px}
 .settings-gear-btn{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.4);width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s}
 .settings-gear-btn:hover{background:rgba(255,255,255,.15);border-color:#fff}
+.session-badge{display:none;align-items:center;gap:10px;font-size:13px;color:rgba(255,255,255,.75)}
+.session-badge.visible{display:flex}
+.session-badge b{color:#fff}
+.session-logout-btn{background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:14px;cursor:pointer;transition:all .2s}
+.session-logout-btn:hover{background:rgba(255,255,255,.15);border-color:#fff}
 .settings-drawer-overlay{display:none;position:fixed;inset:0;background:rgba(20,20,15,.4);z-index:150}
 .settings-drawer-overlay.open{display:block}
 .settings-drawer{position:fixed;top:0;right:0;height:100%;width:min(400px,92vw);background:#fff;box-shadow:-6px 0 30px rgba(0,0,0,.25);z-index:160;transform:translateX(100%);transition:transform .25s ease;display:flex;flex-direction:column}
@@ -430,6 +435,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <div class="header">
 <div class="logo">LJ <span>Verzending</span></div>
 <div class="header-right">
+<span class="session-badge" id="sessionBadge">Ingelogd als <b id="sessionBadgeNaam"></b><button type="button" class="session-logout-btn" onclick="logoutSession()">Uitloggen</button></span>
 <span class="updated" id="updated" onclick="loadOrders()" title="Klik om nu te vernieuwen"></span>
 <button type="button" class="settings-gear-btn" id="settingsGearBtn" onclick="openSettingsDrawer()" title="Instellingen" aria-label="Instellingen">&#9881;</button>
 </div>
@@ -2849,11 +2855,64 @@ if (input) input.focus();
 }
 
 // ============================================================================
+// Inlogsessie (zie /login, login.html en server.js) - bepaalt welke rol de
+// ingelogde persoon heeft: "admin" (Google-login, ziet alle tabbladen) of
+// "inpakker" (naam+pincode, ziet alleen Pack & Go/Scan & Go). De server heeft
+// de pagina al geweigerd zonder geldige sessie (zie de middleware in
+// server.js) - deze aanroep is dus puur om te weten WIE er is ingelogd, niet
+// om dat opnieuw te controleren.
+// ============================================================================
+var CURRENT_SESSION = null;
+
+async function initAuthSession() {
+try {
+var res = await fetch('/api/auth/session');
+if (!res.ok) { window.location = '/login'; return; }
+CURRENT_SESSION = await res.json();
+} catch (e) {
+CURRENT_SESSION = null;
+return;
+}
+applyRoleUI();
+}
+
+function applyRoleUI() {
+if (!CURRENT_SESSION || !CURRENT_SESSION.role) return;
+var badge = document.getElementById('sessionBadge');
+var badgeNaam = document.getElementById('sessionBadgeNaam');
+if (badge) badge.classList.add('visible');
+if (badgeNaam) badgeNaam.textContent = CURRENT_SESSION.naam || CURRENT_SESSION.email || '';
+if (CURRENT_SESSION.role === 'inpakker') {
+// Alleen UI-niveau-scheiding (bewuste keuze van Pieter, 31-12-2026, zie
+// toelichting bij PUBLIC_AUTH_PATHS in server.js): de andere tabbladen en
+// het instellingenpaneel worden verborgen, maar de onderliggende data-
+// aanroepen zijn niet apart per rol afgeschermd.
+['tab-inkomend', 'tab-label', 'tab-verzonden', 'tab-geannuleerd', 'tab-afgehaald'].forEach(function(id) {
+var el = document.getElementById(id);
+if (el) el.style.display = 'none';
+});
+var gear = document.getElementById('settingsGearBtn');
+if (gear) gear.style.display = 'none';
+// Naam is al bekend via het inloggen zelf - de losse "Wie ben jij?"-PIN-
+// gates binnen Pack & Go/Scan & Go zijn dan overbodig en worden overgeslagen.
+if (CURRENT_SESSION.naam) setPackGoNaam(CURRENT_SESSION.naam);
+switchTab('packgo');
+}
+}
+
+async function logoutSession() {
+try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+window.location = '/login';
+}
+
+// ============================================================================
 // Pack & Go PIN-login ("wie ben jij?") - aparte, lichte beveiliging specifiek
 // voor dit scherm (zie server.js/PACKGO_MEDEWERKERS). Geen wachtwoorden voor
 // de hele app, alleen een PIN die de naam oplevert die bij elk geprint label
 // wordt vastgelegd. De naam blijft bewaard voor de duur van dit browsertabblad
 // (sessionStorage) zodat je niet bij elke scan opnieuw hoeft in te loggen.
+// Voor een "inpakker"-sessie (zie initAuthSession hierboven) is deze naam al
+// gezet bij het inloggen en wordt dit scherm dus nooit getoond.
 // ============================================================================
 function getPackGoNaam() {
 try { return sessionStorage.getItem('packgoNaam') || null; } catch(e) { return null; }
@@ -2896,6 +2955,11 @@ errorEl.textContent = 'Kon niet inloggen: ' + e.message;
 }
 
 function packGoLogout() {
+// Voor een "inpakker"-sessie is de naam hier niet zomaar een lokaal label
+// (zoals bij een admin die Pack & Go even gebruikt) maar de hele identiteit
+// waarmee is ingelogd op /login - "Wisselen" moet dan ook echt uitloggen,
+// zodat de volgende collega opnieuw met zijn eigen naam+pincode inlogt.
+if (CURRENT_SESSION && CURRENT_SESSION.role === 'inpakker') { logoutSession(); return; }
 clearPackGoNaam();
 updatePackGoGateVisibility();
 }
@@ -4688,6 +4752,7 @@ if (savedPrintFilter != null && printFilterEl) printFilterEl.value = savedPrintF
 restoreExtraFilters();
 }
 
+initAuthSession();
 initPackGoScanner();
 initPackGoSingleScanToggle();
 packGoRenderEmptyState();

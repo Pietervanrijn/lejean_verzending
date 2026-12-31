@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LJ Verzending | Inloggen</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2064%2064'%3E%3Crect%20width%3D'64'%20height%3D'64'%20rx%3D'14'%20fill%3D'%2333401f'%2F%3E%3Ctext%20x%3D'32'%20y%3D'43'%20font-family%3D'Georgia%2C%20Times%20New%20Roman%2C%20serif'%20font-size%3D'30'%20font-weight%3D'700'%20fill%3D'%23fff'%20text-anchor%3D'middle'%3EL%3Ctspan%20fill%3D'%23f0821e'%3EJ%3C%2Ftspan%3E%3C%2Ftext%3E%3C%2Fsvg%3E">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f6f5f0;min-height:100vh}
+.header{background:linear-gradient(135deg,#33401f,#24301a);color:#fff;padding:20px 30px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.logo{font-size:28px;font-weight:700;letter-spacing:1px}
+.logo span{color:#f0821e}
+.login-wrap{max-width:420px;margin:60px auto;padding:0 20px}
+.login-card{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}
+.login-section{padding:28px 30px}
+.login-section + .login-section{border-top:1px solid #f6f5f0}
+.login-section h2{font-size:17px;color:#33401f;margin-bottom:16px}
+.login-field{margin-bottom:14px}
+.login-field label{display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px}
+.login-select,.login-input{width:100%;font-size:15px;padding:11px 14px;border-radius:8px;border:1.5px solid #e0e0e0;outline:none;font-family:inherit;background:#fff;color:#333}
+.login-select:focus,.login-input:focus{border-color:#f0821e}
+.login-input{letter-spacing:4px;text-align:center}
+.login-btn{width:100%;background:#33401f;color:#fff;border:none;padding:12px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;transition:background .2s}
+.login-btn:hover:not(:disabled){background:#242d15}
+.login-btn:disabled{opacity:.5;cursor:not-allowed}
+.login-hint{font-size:12.5px;color:#888;margin-top:10px}
+.login-error{color:#c62828;font-size:13px;font-weight:600;margin-top:10px;min-height:18px}
+#googleBtnDiv{display:flex;justify-content:center;min-height:44px}
+.login-google-fallback{font-size:13px;color:#999;text-align:center;padding:10px 0}
+</style>
+</head>
+<body>
+<div class="header">
+<div class="logo">LJ <span>Verzending</span></div>
+</div>
+<div class="login-wrap">
+<div class="login-card">
+<div class="login-section">
+<h2>Inloggen</h2>
+<div id="googleBtnDiv"><div class="login-google-fallback">Google-inloggen laden&hellip;</div></div>
+<div class="login-hint">Alleen voor geautoriseerde accounts.</div>
+<div id="googleError" class="login-error"></div>
+</div>
+<div class="login-section">
+<h2>Inpakker</h2>
+<div class="login-field">
+<label for="inpakNaamSelect">Je naam</label>
+<select id="inpakNaamSelect" class="login-select" onchange="onInpakNaamChange()"><option value="Algemeen">Algemeen</option></select>
+</div>
+<div class="login-field" id="inpakPinField">
+<label for="inpakPinInput">Pincode</label>
+<input type="password" id="inpakPinInput" class="login-input" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;" onkeydown="if(event.key==='Enter'){event.preventDefault();inpakLogin();}">
+</div>
+<button type="button" class="login-btn" onclick="inpakLogin()">Inloggen als inpakker</button>
+<div id="inpakError" class="login-error"></div>
+</div>
+</div>
+</div>
+<script>
+// Laadt de namenlijst uit het bestaande Pack & Go-medewerkerspaneel (geen
+// pincodes - die worden pas bij het inloggen zelf serverside gecontroleerd,
+// zie POST /api/auth/inpakker in server.js).
+fetch('/api/auth/inpak-namen').then(function(r) { return r.json(); }).then(function(data) {
+var select = document.getElementById('inpakNaamSelect');
+(data.namen || []).forEach(function(naam) {
+var opt = document.createElement('option');
+opt.value = naam;
+opt.textContent = naam;
+select.appendChild(opt);
+});
+}).catch(function() {});
+
+// "Algemeen" is een generieke inpak-optie zonder persoonlijke attributie en
+// heeft daarom geen pincode nodig (zie ook server.js, POST /api/auth/inpakker).
+function onInpakNaamChange() {
+var naam = document.getElementById('inpakNaamSelect').value;
+var pinField = document.getElementById('inpakPinField');
+pinField.style.display = (naam === 'Algemeen') ? 'none' : 'block';
+}
+onInpakNaamChange();
+
+async function inpakLogin() {
+var naam = document.getElementById('inpakNaamSelect').value;
+var pin = document.getElementById('inpakPinInput').value.trim();
+var errorEl = document.getElementById('inpakError');
+errorEl.textContent = '';
+try {
+var res = await fetch('/api/auth/inpakker', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ naam: naam, pincode: pin }) });
+var data = await res.json();
+if (!res.ok) { errorEl.textContent = data.error || 'Inloggen mislukt.'; return; }
+window.location = '/';
+} catch (e) {
+errorEl.textContent = 'Kon niet inloggen: ' + e.message;
+}
+}
+
+// "Inloggen met Google" (Google Identity Services) - haalt eerst de
+// cliënt-ID op (die staat alleen server-side in een env var, niet hardcoded
+// in dit bestand) en rendert dan pas de officiële Google-knop.
+async function handleGoogleCredential(response) {
+var errorEl = document.getElementById('googleError');
+errorEl.textContent = '';
+try {
+var res = await fetch('/api/auth/google', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ credential: response.credential }) });
+var data = await res.json();
+if (!res.ok) { errorEl.textContent = data.error || 'Google-inloggen mislukt.'; return; }
+window.location = '/';
+} catch (e) {
+errorEl.textContent = 'Kon niet inloggen: ' + e.message;
+}
+}
+
+function initGoogleButton(clientId) {
+var container = document.getElementById('googleBtnDiv');
+if (!clientId) { container.innerHTML = '<div class="login-google-fallback">Google-inloggen is nog niet geconfigureerd.</div>'; return; }
+var script = document.createElement('script');
+script.src = 'https://accounts.google.com/gsi/client';
+script.async = true;
+script.defer = true;
+script.onload = function() {
+container.innerHTML = '';
+google.accounts.id.initialize({ client_id: clientId, callback: handleGoogleCredential });
+google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 320 });
+};
+script.onerror = function() {
+container.innerHTML = '<div class="login-google-fallback">Kon Google-inloggen niet laden.</div>';
+};
+document.head.appendChild(script);
+}
+
+fetch('/api/auth/config').then(function(r) { return r.json(); }).then(function(data) {
+initGoogleButton(data.googleClientId);
+}).catch(function() {
+document.getElementById('googleBtnDiv').innerHTML = '<div class="login-google-fallback">Kon Google-inloggen niet laden.</div>';
+});
+</script>
+</body>
+</html>
