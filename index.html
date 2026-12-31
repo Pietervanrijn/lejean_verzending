@@ -7,6 +7,17 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2064%2064'%3E%3Crect%20width%3D'64'%20height%3D'64'%20rx%3D'14'%20fill%3D'%2333401f'%2F%3E%3Ctext%20x%3D'32'%20y%3D'43'%20font-family%3D'Georgia%2C%20Times%20New%20Roman%2C%20serif'%20font-size%3D'30'%20font-weight%3D'700'%20fill%3D'%23fff'%20text-anchor%3D'middle'%3EL%3Ctspan%20fill%3D'%23f0821e'%3EJ%3C%2Ftspan%3E%3C%2Ftext%3E%3C%2Fsvg%3E">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
+/* Op verzoek van Pieter (1-1-2027): naast de verticale sprong (zie de
+   toolbar-min-height hieronder) verspringt de pagina ook horizontaal
+   (zijwaarts) bij het wisselen tussen tabbladen met sterk wisselende
+   hoeveelheid inhoud (bv. een lange "Inkomend"-lijst t.o.v. een korte
+   "Geannuleerd"-lijst). Oorzaak: de verticale scrollbalk van de browser
+   neemt op Windows standaard ruimte in (ong. 15-17px) wanneer de pagina
+   hoger is dan het scherm, en verdwijnt (geeft die ruimte weer vrij) zodra
+   de pagina weer kort genoeg is - waardoor alles een stukje naar
+   links/rechts opschuift. "overflow-y:scroll" reserveert die ruimte altijd,
+   ongeacht de inhoud, zodat er nooit meer zijwaarts verspringt. */
+html{overflow-y:scroll}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f6f5f0;min-height:100vh}
 .header{background:linear-gradient(135deg,#33401f,#24301a);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .header-inner{max-width:1600px;margin:0 auto;padding:10px 24px;display:flex;align-items:center;gap:26px}
