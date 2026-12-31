@@ -452,6 +452,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .scango-settings-radio-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
 .scango-settings-radio-row label{font-size:13.5px;color:#333;line-height:1.4}
 .scango-settings-radio-row input{margin-top:3px}
+/* --- "Scan en Go": samengestelde artikelen (pakketten zoals BBQ-pakketten)
+   uitgeklapt tonen als losse te scannen onderdelen - zie expandBundleProducts
+   en de toelichting daarbij. */
+.scango-bundle-header td{padding:10px 0 4px;border-bottom:none;font-size:12.5px;font-weight:700;color:#8a6d1a;background:#fffbea}
+.scango-bundle-child td{background:#fffdf5}
+.scango-bundle-tag{font-size:10.5px;font-weight:700;color:#8a6d1a;background:#fff3c4;border-radius:10px;padding:1px 8px;margin-left:6px;vertical-align:middle}
 .scango-settings-checkbox-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:14px}
 .scango-settings-checkbox-row label{font-size:13.5px;color:#333;line-height:1.4}
 .scango-settings-checkbox-row input{margin-top:3px}
@@ -1015,6 +1021,28 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="modal-btn modal-btn-primary" onclick="addLeverancierBarcode()">Koppelen</button>
 </div>
 <div id="leverancierBarcodeError" class="packgo-login-error"></div>
+</div>
+</div>
+<div class="settings-accordion-item" id="settingsAccordion-samengesteldeartikelen">
+<button type="button" class="settings-accordion-header" onclick="toggleSettingsSection('samengesteldeartikelen')">
+<span class="settings-accordion-title">Scan &amp; Go &ndash; samengestelde artikelen (pakketten)</span>
+<span class="settings-accordion-count" id="samengesteldArtikelCountBadge">&ndash;</span>
+<span class="settings-accordion-chevron">&#9662;</span>
+</button>
+<div class="settings-accordion-content">
+<p class="settings-hint">Voor artikelen die zelf zijn opgebouwd uit meerdere losse artikelen (bv. een "BBQ pakket" van spareribs + kipspiesjes + saus, die ook los verkocht worden). Leg hier de artikelcode van het pakket vast en uit welke losse artikelcodes (en in welk aantal per pakket) het bestaat. Op "Scan &amp; Go" wordt de pakketregel dan niet als 1 artikel getoond (daar zit geen eigen barcode op), maar uitgeklapt naar de losse onderdelen die daadwerkelijk gescand moeten worden.</p>
+<div id="samengesteldeArtikelenList"></div>
+<div class="medewerker-add-row">
+<input type="text" id="nieuwPakketArtikelcode" placeholder="Artikelcode pakket" inputmode="numeric" autocomplete="off">
+<input type="text" id="nieuwPakketOmschrijving" placeholder="Omschrijving pakket (optioneel)" autocomplete="off">
+<input type="text" id="nieuwOnderdeelArtikelcode" placeholder="Artikelcode onderdeel" inputmode="numeric" autocomplete="off">
+<input type="text" id="nieuwOnderdeelAantal" placeholder="Aantal per pakket" inputmode="numeric" autocomplete="off" value="1">
+<input type="text" id="nieuwOnderdeelOmschrijving" placeholder="Omschrijving onderdeel (optioneel)" autocomplete="off">
+</div>
+<div class="medewerker-add-actions">
+<button type="button" class="modal-btn modal-btn-primary" onclick="addSamengesteldOnderdeel()">Onderdeel toevoegen aan pakket</button>
+</div>
+<div id="samengesteldeArtikelenError" class="packgo-login-error"></div>
 </div>
 </div>
 </div>
@@ -3327,6 +3355,44 @@ var titel = String(p.variantTitle || '').toLowerCase();
 return /gram|kg\b/.test(titel);
 }
 
+// Klapt een pakket-orderregel (bv. "BBQ pakket x2", artikelcode gekoppeld via
+// het instellingenpaneel "Scan en Go - samengestelde artikelen") uit naar de
+// losse onderdelen die de inpakker daadwerkelijk pakt en scant. Lightspeed
+// kent dit verband zelf niet - de order toont alleen de pakket-artikelcode
+// met een aantal, niet waar dat pakket uit bestaat (zie samengesteldeArtikelenMap
+// hierboven). Een orderregel die geen bekend pakket is, blijft gewoon ongewijzigd
+// staan. Werkt ook als een pakket zelf weer (per ongeluk) een ander pakket als
+// onderdeel heeft - met een kleine dieptegrens als vangnet tegen een
+// verkeerd ingevoerde cirkelverwijzing (bv. A bevat B, B bevat A).
+function expandBundleProducts(products) {
+var result = [];
+function expand(p, depth, viaPakket) {
+var code = scanGoProductArticleCode(p);
+var pakket = (code != null && depth < 5) ? samengesteldeArtikelenMap[code] : null;
+if (!pakket || !pakket.onderdelen || !pakket.onderdelen.length) {
+if (viaPakket) p._uitPakket = viaPakket;
+result.push(p);
+return;
+}
+var pakketAantal = p._ordered;
+var pakketOmschrijving = p.productTitle || p.title || p.fulltitle || p.name || pakket.omschrijving || ('Pakket ' + code);
+pakket.onderdelen.forEach(function(onderdeel) {
+var child = {
+articleCode: onderdeel.articleCode,
+sku: onderdeel.articleCode,
+productTitle: onderdeel.omschrijving || ('Artikel ' + onderdeel.articleCode),
+variantTitle: '',
+_ordered: (onderdeel.aantal || 1) * pakketAantal,
+_scanned: 0,
+_lastWeight: null
+};
+expand(child, depth + 1, { articleCode: code, omschrijving: pakketOmschrijving, pakketAantal: pakketAantal });
+});
+}
+products.forEach(function(p) { expand(p, 0, null); });
+return result;
+}
+
 var scanGoCurrent = null; // { order, products:[{...lsProduct,_ordered,_scanned,_lastWeight}], labelCreated }
 var scanGoBusy = false;
 var scanGoOpenMenuIdx = null;
@@ -3544,6 +3610,12 @@ p._scanned = 0;
 p._lastWeight = null;
 return p;
 });
+// Pakket-orderregels (bv. "BBQ pakket") eerst uitklappen naar hun losse
+// onderdelen - zie expandBundleProducts hierboven - VOORDAT de houdbaar/vries-
+// bepaling draait, zodat die naar de artikelcodes van de echte fysieke
+// onderdelen kijkt in plaats van naar de (vaak willekeurige) artikelcode van
+// het pakket zelf.
+products = expandBundleProducts(products);
 scanGoCurrent = { order: order, products: products, autoService: bepaalTrunkrsServiceClient(products), labelCreated: false };
 scanGoOpenMenuIdx = null;
 // Order staat nu open - vanaf hier is elke scan een productbarcode (idem
@@ -3603,13 +3675,27 @@ var straatRegel = [order.addressShippingStreet, order.addressShippingNumber].fil
 var plaatsRegel = [order.addressShippingZipcode, order.addressShippingCity].filter(Boolean).join(' ');
 var adresRegel = escapeHtml([straatRegel, plaatsRegel].filter(Boolean).join(', '));
 var alleGeverifieerd = scanGoAllVerified();
+// Onderdelen die via expandBundleProducts uit een pakket-orderregel komen
+// (p._uitPakket) krijgen een korte, niet-klikbare koprij zodra het pakket
+// wisselt (op verzoek van Pieter, 31-12-2026, voor BBQ-pakketten e.d.) - zo
+// ziet de inpakker meteen waarom dit artikel in de lijst staat en hoeveel
+// pakketten er ingepakt worden, ook al staat er geen eigen barcode op zo'n
+// pakket zelf.
+var vorigPakketCode = null;
 var rows = products.map(function(p, idx) {
+var pakketHeaderHtml = '';
+var pakketCode = p._uitPakket ? p._uitPakket.articleCode : null;
+if (pakketCode !== null && pakketCode !== vorigPakketCode) {
+pakketHeaderHtml = '<tr class="scango-bundle-header"><td colspan="5">&#128230; ' + escapeHtml(p._uitPakket.omschrijving) + ' &times; ' + p._uitPakket.pakketAantal + ' &ndash; onderstaande onderdelen hieronder scannen</td></tr>';
+}
+vorigPakketCode = pakketCode;
 var title = escapeHtml((p.productTitle || p.title || p.fulltitle || p.name || '-') + (p.variantTitle ? ' | ' + p.variantTitle : ''));
+var pakketTagHtml = p._uitPakket ? ' <span class="scango-bundle-tag">uit pakket</span>' : '';
 var sku = escapeHtml(p.articleCode || p.sku || p.code || p.itemNumber || '-');
 var gewichtHint = (scanGoIsGewichtArtikel(p) && p._lastWeight) ? '<span class="scango-weight-hint">(laatst gescand: ' + p._lastWeight + ' g)</span>' : '';
 var menuOpen = (scanGoOpenMenuIdx === idx);
-return '<tr class="' + (p._scanned >= p._ordered ? 'scango-row-done' : '') + '">' +
-'<td>' + title + gewichtHint + '</td>' +
+return pakketHeaderHtml + '<tr class="' + (p._scanned >= p._ordered ? 'scango-row-done' : '') + (p._uitPakket ? ' scango-bundle-child' : '') + '">' +
+'<td>' + title + pakketTagHtml + gewichtHint + '</td>' +
 '<td>' + sku + '</td>' +
 '<td><span class="packgo-qty-badge">' + p._ordered + '</span></td>' +
 '<td>' + scanGoCircleHtml(p, idx) + '</td>' +
@@ -3960,6 +4046,85 @@ fetch('/api/settings/leverancier-barcodes/' + encodeURIComponent(barcode), { met
 .catch(function() { window.alert('Verwijderen mislukt.'); });
 }
 
+// --- Instellingenpaneel: "Scan en Go" - samengestelde artikelen (pakketten)
+// Sommige artikelen (bv. een "BBQ pakket") bestaan zelf uit meerdere losse
+// artikelen die ook los verkocht worden. Lightspeed kent dit verband niet -
+// de order toont alleen "BBQ pakket x1", niet waar dat uit bestaat. Daarom
+// leggen we hier zelf vast welke artikelcodes (en in welk aantal per pakket)
+// zo'n pakket-artikelcode vertegenwoordigt. samengesteldeArtikelenMap is de
+// lookup-tabel (artikelcode pakket -> {omschrijving, onderdelen:[...]}) die
+// expandBundleProducts (hieronder, bij handleScanGoItemScan/loadScanGoOrder)
+// gebruikt om een pakket-orderregel uit te klappen naar de losse onderdelen
+// die de inpakker daadwerkelijk moet scannen.
+var samengesteldeArtikelenCache = [];
+var samengesteldeArtikelenMap = {};
+
+function loadSamengesteldeArtikelen() {
+var box = document.getElementById('samengesteldeArtikelenList');
+fetch('/api/settings/samengestelde-artikelen').then(function(r) { return r.json(); }).then(function(data) {
+samengesteldeArtikelenCache = data.pakketten || [];
+samengesteldeArtikelenMap = {};
+samengesteldeArtikelenCache.forEach(function(pk) { samengesteldeArtikelenMap[pk.articleCode] = pk; });
+renderSamengesteldeArtikelenList();
+}).catch(function() {
+if (box) box.innerHTML = '<div class="settings-hint">Kon samengestelde artikelen niet laden.</div>';
+});
+}
+
+function renderSamengesteldeArtikelenList() {
+var box = document.getElementById('samengesteldeArtikelenList');
+var countBadge = document.getElementById('samengesteldArtikelCountBadge');
+if (countBadge) countBadge.textContent = samengesteldeArtikelenCache.length;
+if (!box) return;
+if (!samengesteldeArtikelenCache.length) { box.innerHTML = '<div class="settings-hint">Nog geen samengestelde artikelen (pakketten) vastgelegd.</div>'; return; }
+box.innerHTML = samengesteldeArtikelenCache.map(function(pk) {
+var onderdelenHtml = (pk.onderdelen || []).map(function(o) {
+return '<div class="medewerker-row">' +
+'<span class="medewerker-naam">&nbsp;&nbsp;&#8627; Artikel ' + o.articleCode + (o.omschrijving ? ' &ndash; ' + escapeHtml(o.omschrijving) : '') + '</span>' +
+'<span class="medewerker-pin">' + o.aantal + 'x per pakket</span>' +
+'<button type="button" class="medewerker-delete-btn" onclick="deleteSamengesteldOnderdeel(' + pk.articleCode + ',' + o.articleCode + ')">Verwijderen</button>' +
+'</div>';
+}).join('');
+return '<div class="medewerker-row"><span class="medewerker-naam">&#128230; Pakket &ndash; artikel ' + pk.articleCode + (pk.omschrijving ? ' &ndash; ' + escapeHtml(pk.omschrijving) : '') + '</span></div>' + onderdelenHtml;
+}).join('');
+}
+
+function addSamengesteldOnderdeel() {
+var pakketCodeInput = document.getElementById('nieuwPakketArtikelcode');
+var pakketOmsInput = document.getElementById('nieuwPakketOmschrijving');
+var onderdeelCodeInput = document.getElementById('nieuwOnderdeelArtikelcode');
+var onderdeelAantalInput = document.getElementById('nieuwOnderdeelAantal');
+var onderdeelOmsInput = document.getElementById('nieuwOnderdeelOmschrijving');
+var errBox = document.getElementById('samengesteldeArtikelenError');
+var pakketCode = parseInt(pakketCodeInput.value.trim(), 10);
+var onderdeelCode = parseInt(onderdeelCodeInput.value.trim(), 10);
+var aantal = parseInt(onderdeelAantalInput.value.trim(), 10) || 1;
+var pakketOms = pakketOmsInput.value.trim();
+var onderdeelOms = onderdeelOmsInput.value.trim();
+if (errBox) errBox.textContent = '';
+if (!pakketCode || pakketCode <= 0) { if (errBox) errBox.textContent = 'Artikelcode van het pakket moet een geldig nummer zijn.'; return; }
+if (!onderdeelCode || onderdeelCode <= 0) { if (errBox) errBox.textContent = 'Artikelcode van het onderdeel moet een geldig nummer zijn.'; return; }
+if (pakketCode === onderdeelCode) { if (errBox) errBox.textContent = 'Een pakket kan niet zichzelf als onderdeel bevatten.'; return; }
+fetch('/api/settings/samengestelde-artikelen', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ articleCode: pakketCode, omschrijving: pakketOms, onderdeelArticleCode: onderdeelCode, onderdeelAantal: aantal, onderdeelOmschrijving: onderdeelOms }) })
+.then(function(r) { return r.json().then(function(data) { return { status: r.status, data: data }; }); })
+.then(function(res) {
+if (res.status !== 200) { if (errBox) errBox.textContent = (res.data && res.data.error) || 'Opslaan mislukt.'; return; }
+onderdeelCodeInput.value = '';
+onderdeelAantalInput.value = '1';
+onderdeelOmsInput.value = '';
+loadSamengesteldeArtikelen();
+})
+.catch(function() { if (errBox) errBox.textContent = 'Opslaan mislukt (netwerkfout).'; });
+}
+
+function deleteSamengesteldOnderdeel(pakketCode, onderdeelCode) {
+if (!window.confirm('Dit onderdeel uit het pakket verwijderen?')) return;
+fetch('/api/settings/samengestelde-artikelen/' + pakketCode + '/' + onderdeelCode, { method: 'DELETE' })
+.then(function(r) { return r.json(); })
+.then(function() { loadSamengesteldeArtikelen(); })
+.catch(function() { window.alert('Verwijderen mislukt.'); });
+}
+
 // --- Instellingenpaneel (rechter zijbalk): Pack & Go-medewerkers beheren --
 var settingsMedewerkers = [];
 var medewerkerEditingNaam = null;
@@ -3971,6 +4136,7 @@ loadMedewerkers();
 loadPrintStations();
 loadScanGoSettings();
 loadLeverancierBarcodes();
+loadSamengesteldeArtikelen();
 }
 
 function closeSettingsDrawer() {
@@ -5076,6 +5242,7 @@ initScanGoScanners();
 updateScanGoGateVisibility();
 loadScanGoSettings();
 loadLeverancierBarcodes();
+loadSamengesteldeArtikelen();
 restorePersistedToolbarSettings();
 loadPrintStations();
 detectLocalPrintStation();
