@@ -3461,6 +3461,36 @@ variant: { stockLevel: Math.max(0, nieuweVoorraad) }
 }, { headers: apiHeaders() });
 }
 
+// Een variant verwijst naar z'n product als los resource-object (net als bij
+// orders/orderProducts elders in deze app) - geen titel erbij, alleen een id.
+// Voor de "ter controle"-weergave in het voorstel (op verzoek van Pieter,
+// 31-12-2026) halen we die titel op met een losse /products/{id}.json-call.
+// De exacte vorm van die product-referentie op de variant kon niet met
+// zekerheid uit de documentatie worden bevestigd, vandaar de meerdere
+// kandidaat-veldnamen hieronder - net als bij fetchLightspeedVariantByArticleCode
+// hierboven komt een verkeerde aanname hier gewoon neer op "geen artikelnaam
+// erbij" (geen harde fout), dus veilig om te proberen.
+function lightspeedVariantProductId(variant) {
+if (!variant) return null;
+if (typeof variant.product === 'number') return variant.product;
+if (variant.product && typeof variant.product === 'object' && variant.product.id != null) return variant.product.id;
+if (variant.productId != null) return variant.productId;
+if (variant.product_id != null) return variant.product_id;
+return null;
+}
+
+async function fetchLightspeedProductTitle(productId) {
+if (!productId) return null;
+try {
+const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/products/' + productId + '.json', { headers: apiHeaders() });
+const product = r.data && r.data.product;
+if (!product) return null;
+return product.title || product.fulltitle || product.name || null;
+} catch(e) {
+return null;
+}
+}
+
 app.get('/api/artikelscan/sessies', (req, res) => {
 const lijst = Object.keys(artikelscanStore).map(function(id) {
 const s = artikelscanStore[id];
@@ -3586,10 +3616,12 @@ try { openOrderInfo = await getOpenOrderQuantityForArticle(effectieveCode); } ca
 const nieuweVoorraad = s.type === 'vervangen'
 ? Math.max(0, regel.gescand - openOrderInfo.aantal)
 : (huidigeVoorraad != null ? huidigeVoorraad + regel.gescand : null);
+let productTitel = variant && variant.product && typeof variant.product === 'object' ? variant.product.title : null;
+if (variant && !productTitel) { productTitel = await fetchLightspeedProductTitle(lightspeedVariantProductId(variant)); }
 return {
 articleCode: effectieveCode,
 gescandeCode: effectieveCode !== regel.articleCode ? regel.articleCode : null,
-titel: variant ? [variant.product && variant.product.title, variant.title].filter(Boolean).join(' - ') : null,
+titel: variant ? [productTitel, variant.title].filter(Boolean).join(' - ') : null,
 gevondenInLightspeed: !!variant,
 variantId: variant ? variant.id : null,
 variantFout: variantFout,
