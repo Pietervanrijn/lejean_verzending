@@ -3199,7 +3199,7 @@ if (CURRENT_SESSION.role === 'inpakker') {
 // toelichting bij PUBLIC_AUTH_PATHS in server.js): de andere tabbladen en
 // het instellingenpaneel worden verborgen, maar de onderliggende data-
 // aanroepen zijn niet apart per rol afgeschermd.
-['tab-inkomend', 'tab-label', 'tab-verzonden', 'tab-geannuleerd', 'tab-afgehaald'].forEach(function(id) {
+['tab-inkomend', 'tab-label', 'tab-verzonden', 'tab-geannuleerd', 'tab-afgehaald', 'tab-insights'].forEach(function(id) {
 var el = document.getElementById(id);
 if (el) el.style.display = 'none';
 });
