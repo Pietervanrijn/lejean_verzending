@@ -514,6 +514,30 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 .medewerker-add-row input:focus{border-color:#f0821e}
 .medewerker-add-actions{display:flex;gap:8px;margin-top:10px}
 .settings-section-placeholder{opacity:.6}
+.artikelscan-wrap{max-width:720px;margin:0 auto;padding:20px 16px 60px}
+.artikelscan-sessielijst{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.artikelscan-sessie-item{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #e2e2e2;border-radius:10px;padding:12px 14px;cursor:pointer}
+.artikelscan-sessie-item:hover{border-color:#33401f}
+.artikelscan-sessie-naam{font-weight:600;color:#33401f;font-size:14.5px}
+.artikelscan-sessie-meta{font-size:12px;color:#888;margin-top:2px}
+.artikelscan-status-badge{font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:600;white-space:nowrap}
+.artikelscan-status-open{background:#e8f3ff;color:#0d3b66}
+.artikelscan-status-klaar{background:#fff4e0;color:#8a5a00}
+.artikelscan-status-verwerkt{background:#e6f7ea;color:#1c6b33}
+.artikelscan-status-deels_verwerkt{background:#fdeaea;color:#a4282d}
+.artikelscan-nieuwe-sessie{background:#fff;border:1px solid #e2e2e2;border-radius:10px;padding:16px}
+.artikelscan-type-kiezer{display:flex;gap:10px;margin:4px 0 14px}
+.artikelscan-type-optie{flex:1;border:1.5px solid #ddd;border-radius:8px;padding:10px;text-align:center;cursor:pointer;font-size:13px;line-height:1.5}
+.artikelscan-type-optie.active{border-color:#33401f;background:#f3f6ee}
+.artikelscan-scanveld{width:100%;font-size:18px;padding:14px;border:2px solid #33401f;border-radius:8px;text-align:center;box-sizing:border-box}
+.artikelscan-regel{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #eee;border-radius:8px;padding:10px 12px;margin-bottom:6px}
+.artikelscan-regel.ongematched{border-color:#f0b4b4;background:#fff6f6}
+.artikelscan-regel-aantal{font-weight:700;color:#33401f;font-size:15px;white-space:nowrap;margin-left:10px}
+.artikelscan-voorstel-tabel{width:100%;border-collapse:collapse;font-size:13.5px}
+.artikelscan-voorstel-tabel th{text-align:left;color:#888;font-weight:600;padding:6px 8px;border-bottom:1px solid #eee}
+.artikelscan-voorstel-tabel td{padding:8px;border-bottom:1px solid #f2f2f2}
+.artikelscan-voorstel-tabel tr.niet-gevonden td{color:#a4282d}
+.artikelscan-melding{font-size:12.5px;color:#a4282d;background:#fff6f6;border:1px solid #f0b4b4;border-radius:6px;padding:8px 10px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -530,6 +554,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="tab-btn" id="tab-afgehaald" onclick="switchTab('afgehaald')">Afgehaald</button>
 <button type="button" class="tab-btn" id="tab-packgo" onclick="switchTab('packgo')">Pack &amp; Go</button>
 <button type="button" class="tab-btn" id="tab-scango" onclick="switchTab('scango')">Scan &amp; Go</button>
+<button type="button" class="tab-btn" id="tab-artikelscan" onclick="switchTab('artikelscan')">Artikelscan</button>
 <button type="button" class="tab-btn" id="tab-insights" onclick="switchTab('insights')">Insights</button>
 </div>
 <div class="header-right">
@@ -840,6 +865,41 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 </div>
 <div id="insightsBody"></div>
 </div>
+<div id="artikelscanContainer" style="display:none">
+<div class="artikelscan-wrap" id="artikelscanOverzicht">
+<h2 style="margin:0 0 14px;color:#33401f;font-size:19px">Artikelscan</h2>
+<div class="artikelscan-nieuwe-sessie">
+<label style="font-size:13px;font-weight:600;color:#555">Nieuwe sessie</label>
+<input type="text" id="artikelscanNieuweNaam" class="artikelscan-scanveld" style="font-size:15px;text-align:left;padding:10px 12px;margin:8px 0" placeholder="Naam (bv. Telling 31-12)" autocomplete="off">
+<div class="artikelscan-type-kiezer">
+<div class="artikelscan-type-optie active" id="artikelscanTypeToevoegen" onclick="artikelscanKiesType('toevoegen')"><b>Toevoegen</b><br><span style="font-weight:400;color:#777">bijboeken bij bestaande voorraad</span></div>
+<div class="artikelscan-type-optie" id="artikelscanTypeVervangen" onclick="artikelscanKiesType('vervangen')"><b>Vervangen</b><br><span style="font-weight:400;color:#777">volledige telling (nulmeting)</span></div>
+</div>
+<button type="button" class="packgo-login-btn" onclick="artikelscanStartSessie()">Sessie starten</button>
+<div id="artikelscanStartError" class="packgo-login-error"></div>
+</div>
+<div id="artikelscanSessielijst" class="artikelscan-sessielijst"></div>
+</div>
+<div class="artikelscan-wrap" id="artikelscanScanScherm" style="display:none">
+<button type="button" class="modal-back" onclick="artikelscanTerugNaarOverzicht()">&larr; Terug naar sessies</button>
+<h2 style="margin:10px 0 2px;color:#33401f;font-size:19px" id="artikelscanActieveTitel"></h2>
+<p style="margin:0 0 16px;font-size:12.5px;color:#777" id="artikelscanActieveMeta"></p>
+<input type="text" id="artikelscanScanInput" class="artikelscan-scanveld" placeholder="Scan een artikel..." autocomplete="off">
+<div id="artikelscanRegels"></div>
+<div style="display:flex;gap:10px;margin-top:16px" id="artikelscanActieKnoppen">
+<button type="button" class="packgo-login-btn" style="flex:1" onclick="artikelscanAfsluiten()">Sessie afsluiten</button>
+</div>
+</div>
+<div class="artikelscan-wrap" id="artikelscanVoorstelScherm" style="display:none">
+<button type="button" class="modal-back" onclick="artikelscanTerugNaarOverzicht()">&larr; Terug naar sessies</button>
+<h2 style="margin:10px 0 16px;color:#33401f;font-size:19px" id="artikelscanVoorstelTitel"></h2>
+<div id="artikelscanVoorstelBody">Voorstel wordt berekend...</div>
+<div style="display:flex;gap:10px;margin-top:16px">
+<button type="button" class="packgo-login-btn" style="flex:1" id="artikelscanDoorvoerenBtn" onclick="artikelscanDoorvoeren()">Doorvoeren naar Lightspeed</button>
+</div>
+<div id="artikelscanDoorvoerenResultaat" style="margin-top:14px"></div>
+</div>
+</div>
 <div class="modal-overlay" id="afgehaaldInfoModal">
 <div class="modal-panel" style="max-width:440px">
 <h3 style="margin-bottom:10px;color:#0d3b66;font-size:16px">Wat is single scan?</h3>
@@ -1081,25 +1141,28 @@ var TAB_LABELS = { inkomend: 'Orders klaar voor verzending', label: 'Labels aang
 
 function switchTab(tab) {
 currentTab = tab;
-['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango','insights'].forEach(function(t) {
+['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango','artikelscan','insights'].forEach(function(t) {
 var btn = document.getElementById('tab-' + t);
 if (btn) btn.classList.toggle('active', t === tab);
 });
 var isPackGo = (tab === 'packgo');
 var isAfgehaald = (tab === 'afgehaald');
 var isScanGo = (tab === 'scango');
+var isArtikelscan = (tab === 'artikelscan');
 var isInsights = (tab === 'insights');
 var statsBox = document.getElementById('statsBox');
 var ordersContainer = document.getElementById('ordersContainer');
 var packGoContainer = document.getElementById('packGoContainer');
 var afgehaaldContainer = document.getElementById('afgehaaldContainer');
 var scanGoContainer = document.getElementById('scanGoContainer');
+var artikelscanContainer = document.getElementById('artikelscanContainer');
 var insightsContainer = document.getElementById('insightsContainer');
-if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald || isScanGo || isInsights) ? 'none' : 'flex';
-if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald || isScanGo || isInsights) ? 'none' : '';
+if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald || isScanGo || isArtikelscan || isInsights) ? 'none' : 'flex';
+if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald || isScanGo || isArtikelscan || isInsights) ? 'none' : '';
 if (packGoContainer) packGoContainer.style.display = isPackGo ? '' : 'none';
 if (afgehaaldContainer) afgehaaldContainer.style.display = isAfgehaald ? '' : 'none';
 if (scanGoContainer) scanGoContainer.style.display = isScanGo ? '' : 'none';
+if (artikelscanContainer) artikelscanContainer.style.display = isArtikelscan ? '' : 'none';
 if (insightsContainer) insightsContainer.style.display = isInsights ? '' : 'none';
 var toolbar = document.getElementById('toolbarBox');
 if (toolbar) toolbar.style.display = (tab === 'inkomend') ? 'flex' : 'none';
@@ -1138,6 +1201,10 @@ var scanGoInput = document.getElementById('scanGoOrderScanInput');
 if (scanGoInput) setTimeout(function() { scanGoInput.focus(); }, 0);
 }
 }
+return;
+}
+if (isArtikelscan) {
+artikelscanInit();
 return;
 }
 var titleEl = document.getElementById('statsTitle');
@@ -5229,6 +5296,265 @@ if (savedPrintFilter != null && printFilterEl) printFilterEl.value = savedPrintF
 } catch(e) {}
 restoreExtraFilters();
 }
+
+// ============================================================================
+// Artikelscan: eigen weegschaal-etiketten en leveranciersbarcodes scannen om
+// Lightspeed-voorraad bij te werken (op verzoek van Pieter, 31-12-2026). Zie
+// de toelichting bij de /api/artikelscan/*-routes in server.js voor de
+// achterliggende logica (sessies, matching, open-orders-aftrek bij
+// "Vervangen", en de beheer-only voorstel/goedkeur-stap).
+// ============================================================================
+var artikelscanNieuweType = 'toevoegen';
+var artikelscanHuidigeSessieId = null;
+var artikelscanHuidigeSessie = null;
+var artikelscanHuidigVoorstel = null;
+
+function artikelscanInit() {
+artikelscanTerugNaarOverzicht();
+}
+
+function artikelscanKiesType(type) {
+artikelscanNieuweType = type;
+var elT = document.getElementById('artikelscanTypeToevoegen');
+var elV = document.getElementById('artikelscanTypeVervangen');
+if (elT) elT.classList.toggle('active', type === 'toevoegen');
+if (elV) elV.classList.toggle('active', type === 'vervangen');
+}
+
+async function artikelscanStartSessie() {
+var input = document.getElementById('artikelscanNieuweNaam');
+var naam = input ? input.value.trim() : '';
+var errEl = document.getElementById('artikelscanStartError');
+if (errEl) errEl.textContent = '';
+if (!naam) { if (errEl) errEl.textContent = 'Geef de sessie een naam.'; return; }
+try {
+var res = await fetch('/api/artikelscan/sessies', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ naam: naam, type: artikelscanNieuweType })
+});
+var data = await res.json();
+if (!res.ok) { if (errEl) errEl.textContent = data.error || 'Starten mislukt.'; return; }
+if (input) input.value = '';
+artikelscanOpenSessie(data.id);
+} catch (e) {
+if (errEl) errEl.textContent = 'Starten mislukt: ' + e.message;
+}
+}
+
+async function artikelscanLaadSessielijst() {
+var container = document.getElementById('artikelscanSessielijst');
+if (!container) return;
+try {
+var res = await fetch('/api/artikelscan/sessies');
+var data = await res.json();
+var sessies = data.sessies || [];
+if (!sessies.length) { container.innerHTML = '<p style="color:#888;font-size:13px;text-align:center;margin-top:10px">Nog geen sessies.</p>'; return; }
+container.innerHTML = sessies.map(function(s) {
+var statusLabel = { open: 'Open', klaar: 'Klaar, wacht op goedkeuring', verwerkt: 'Doorgevoerd', deels_verwerkt: 'Deels doorgevoerd' }[s.status] || s.status;
+return '<div class="artikelscan-sessie-item" onclick="artikelscanOpenSessie(\'' + s.id + '\')">' +
+'<div><div class="artikelscan-sessie-naam">' + escapeHtml(s.naam) + '</div>' +
+'<div class="artikelscan-sessie-meta">' + (s.type === 'vervangen' ? 'Vervangen' : 'Toevoegen') + ' &middot; ' + s.aantalScans + ' scans &middot; ' + escapeHtml(s.aangemaaktDoor || '') + '</div></div>' +
+'<span class="artikelscan-status-badge artikelscan-status-' + s.status + '">' + statusLabel + '</span>' +
+'</div>';
+}).join('');
+} catch (e) {
+container.innerHTML = '<p style="color:#a4282d;font-size:13px">Sessielijst laden mislukt.</p>';
+}
+}
+
+function artikelscanTerugNaarOverzicht() {
+artikelscanHuidigeSessieId = null;
+artikelscanHuidigeSessie = null;
+artikelscanHuidigVoorstel = null;
+document.getElementById('artikelscanOverzicht').style.display = '';
+document.getElementById('artikelscanScanScherm').style.display = 'none';
+document.getElementById('artikelscanVoorstelScherm').style.display = 'none';
+artikelscanLaadSessielijst();
+}
+
+async function artikelscanOpenSessie(id) {
+try {
+var res = await fetch('/api/artikelscan/sessies/' + id);
+var s = await res.json();
+if (!res.ok) { alert(s.error || 'Sessie niet gevonden.'); return; }
+artikelscanHuidigeSessieId = id;
+artikelscanHuidigeSessie = s;
+if (s.status === 'open') {
+artikelscanToonScanScherm(s, false);
+} else if (CURRENT_SESSION && CURRENT_SESSION.role === 'admin') {
+artikelscanToonVoorstelScherm(s);
+} else {
+// Inpak kan een afgesloten sessie niet beoordelen/doorvoeren (zie
+// requireAdmin op /voorstel en /goedkeuren in server.js) - alleen de
+// scanlijst ter info terugzien.
+artikelscanToonScanScherm(s, true);
+}
+} catch (e) {
+alert('Sessie openen mislukt: ' + e.message);
+}
+}
+
+function artikelscanRenderRegels(scans) {
+var perArtikel = {};
+var ongematched = [];
+(scans || []).forEach(function(scan) {
+if (!scan.articleCode) { ongematched.push(scan); return; }
+var key = String(scan.articleCode);
+if (!perArtikel[key]) perArtikel[key] = { articleCode: scan.articleCode, aantal: 0, matchType: scan.matchType };
+perArtikel[key].aantal += 1;
+});
+var html = '';
+Object.values(perArtikel).sort(function(a, b) { return a.articleCode - b.articleCode; }).forEach(function(r) {
+html += '<div class="artikelscan-regel"><div>Artikelcode <b>' + r.articleCode + '</b>' + (r.matchType === 'leverancier' ? ' <span style="color:#888;font-size:11.5px">(leveranciersbarcode)</span>' : '') + '</div><div class="artikelscan-regel-aantal">' + r.aantal + '&times;</div></div>';
+});
+if (ongematched.length) {
+html += '<p style="margin:14px 0 6px;font-size:12.5px;font-weight:600;color:#a4282d">Niet gematcht (' + ongematched.length + ')</p>';
+ongematched.forEach(function(scan) {
+html += '<div class="artikelscan-regel ongematched"><div style="font-family:monospace;font-size:12.5px">' + escapeHtml(scan.raw) + '</div><div style="font-size:11.5px;color:#a4282d">geen koppeling</div></div>';
+});
+}
+return html || '<p style="color:#888;font-size:13px;text-align:center;margin-top:10px">Nog niets gescand.</p>';
+}
+
+function artikelscanToonScanScherm(s, alleenLezen) {
+document.getElementById('artikelscanOverzicht').style.display = 'none';
+document.getElementById('artikelscanVoorstelScherm').style.display = 'none';
+document.getElementById('artikelscanScanScherm').style.display = '';
+document.getElementById('artikelscanActieveTitel').textContent = s.naam;
+document.getElementById('artikelscanActieveMeta').textContent = (s.type === 'vervangen' ? 'Vervangen (volledige telling)' : 'Toevoegen') + (alleenLezen ? ' - sessie is afgesloten (alleen bekijken)' : '');
+document.getElementById('artikelscanRegels').innerHTML = artikelscanRenderRegels(s.scans);
+var scanInput = document.getElementById('artikelscanScanInput');
+var knoppen = document.getElementById('artikelscanActieKnoppen');
+if (alleenLezen) {
+if (scanInput) scanInput.style.display = 'none';
+if (knoppen) knoppen.style.display = 'none';
+} else {
+if (scanInput) { scanInput.style.display = ''; setTimeout(function() { scanInput.focus(); }, 0); }
+if (knoppen) knoppen.style.display = '';
+}
+}
+
+async function artikelscanVerstuurScan(raw) {
+if (!artikelscanHuidigeSessieId) return;
+try {
+var res = await fetch('/api/artikelscan/sessies/' + artikelscanHuidigeSessieId + '/scan', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ raw: raw })
+});
+var data = await res.json();
+if (!res.ok) { artikelscanToonTijdelijkeMelding(data.error || 'Scan mislukt.'); return; }
+artikelscanHuidigeSessie.scans.push(data.scan);
+document.getElementById('artikelscanRegels').innerHTML = artikelscanRenderRegels(artikelscanHuidigeSessie.scans);
+if (data.scan.matchType === 'ongematched') artikelscanToonTijdelijkeMelding('Niet gematcht: ' + raw);
+} catch (e) {
+artikelscanToonTijdelijkeMelding('Scan mislukt: ' + e.message);
+}
+}
+
+function artikelscanToonTijdelijkeMelding(tekst) {
+var scanInput = document.getElementById('artikelscanScanInput');
+if (!scanInput) return;
+var bestaand = scanInput.parentNode.querySelector('.artikelscan-melding');
+if (bestaand) bestaand.remove();
+var el = document.createElement('div');
+el.className = 'artikelscan-melding';
+el.textContent = tekst;
+scanInput.parentNode.insertBefore(el, scanInput.nextSibling);
+setTimeout(function() { el.remove(); }, 3500);
+}
+
+async function artikelscanAfsluiten() {
+if (!artikelscanHuidigeSessieId) return;
+if (!confirm('Sessie afsluiten? Er kan daarna niet meer gescand worden in "' + (artikelscanHuidigeSessie ? artikelscanHuidigeSessie.naam : '') + '".')) return;
+try {
+await fetch('/api/artikelscan/sessies/' + artikelscanHuidigeSessieId + '/afsluiten', { method: 'POST' });
+artikelscanTerugNaarOverzicht();
+} catch (e) {
+alert('Afsluiten mislukt: ' + e.message);
+}
+}
+
+async function artikelscanToonVoorstelScherm(s) {
+document.getElementById('artikelscanOverzicht').style.display = 'none';
+document.getElementById('artikelscanScanScherm').style.display = 'none';
+document.getElementById('artikelscanVoorstelScherm').style.display = '';
+document.getElementById('artikelscanVoorstelTitel').textContent = s.naam + ' - voorstel';
+var body = document.getElementById('artikelscanVoorstelBody');
+var resultaat = document.getElementById('artikelscanDoorvoerenResultaat');
+if (resultaat) resultaat.innerHTML = '';
+body.textContent = 'Voorstel wordt berekend...';
+var btn = document.getElementById('artikelscanDoorvoerenBtn');
+if (btn) { btn.style.display = (s.status === 'verwerkt') ? 'none' : ''; btn.disabled = false; btn.textContent = 'Doorvoeren naar Lightspeed'; }
+try {
+var res = await fetch('/api/artikelscan/sessies/' + s.id + '/voorstel');
+var data = await res.json();
+if (!res.ok) { body.innerHTML = '<p class="artikelscan-melding">' + escapeHtml(data.error || 'Voorstel ophalen mislukt.') + '</p>'; return; }
+artikelscanHuidigVoorstel = data;
+var rows = (data.regels || []).map(function(r) {
+var extra = s.type === 'vervangen' && r.openstaandeOrders ? ' (-' + r.openstaandeOrders + ' open: ' + (r.openstaandeOrderNummers || []).join(', ') + ')' : '';
+return '<tr class="' + (r.gevondenInLightspeed ? '' : 'niet-gevonden') + '">' +
+'<td>' + r.articleCode + (r.titel ? '<br><span style="color:#888;font-size:12px">' + escapeHtml(r.titel) + '</span>' : '') + '</td>' +
+'<td>' + (r.gevondenInLightspeed ? (r.huidigeVoorraad != null ? r.huidigeVoorraad : '?') : 'niet gevonden in LS' + (r.variantFout ? ' (' + escapeHtml(r.variantFout) + ')' : '')) + '</td>' +
+'<td>' + r.gescand + extra + '</td>' +
+'<td><b>' + (r.nieuweVoorraad != null ? r.nieuweVoorraad : '-') + '</b></td>' +
+'</tr>';
+}).join('');
+var tabel = '<table class="artikelscan-voorstel-tabel"><thead><tr><th>Artikel</th><th>Huidig</th><th>Gescand</th><th>Nieuw</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4" style="color:#888">Geen gematchte scans.</td></tr>') + '</tbody></table>';
+var ongematchedHtml = '';
+if ((data.ongematched || []).length) {
+ongematchedHtml = '<p style="margin:16px 0 6px;font-size:12.5px;font-weight:600;color:#a4282d">Niet gematcht (' + data.ongematched.length + ') - deze worden niet doorgevoerd, eventueel handmatig als nieuw artikel in Lightspeed aanmaken</p>';
+data.ongematched.forEach(function(scan) {
+ongematchedHtml += '<div class="artikelscan-regel ongematched"><div style="font-family:monospace;font-size:12.5px">' + escapeHtml(scan.raw) + '</div></div>';
+});
+}
+body.innerHTML = tabel + ongematchedHtml;
+} catch (e) {
+body.innerHTML = '<p class="artikelscan-melding">Voorstel ophalen mislukt: ' + escapeHtml(e.message) + '</p>';
+}
+}
+
+async function artikelscanDoorvoeren() {
+if (!artikelscanHuidigVoorstel || !artikelscanHuidigeSessieId) return;
+var regels = (artikelscanHuidigVoorstel.regels || []).filter(function(r) { return r.gevondenInLightspeed && r.nieuweVoorraad != null; });
+if (!regels.length) { alert('Niets om door te voeren.'); return; }
+if (!confirm('Voorraad van ' + regels.length + ' artikel(en) bijwerken in Lightspeed?')) return;
+var btn = document.getElementById('artikelscanDoorvoerenBtn');
+if (btn) { btn.disabled = true; btn.textContent = 'Bezig...'; }
+try {
+var res = await fetch('/api/artikelscan/sessies/' + artikelscanHuidigeSessieId + '/goedkeuren', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ regels: regels })
+});
+var data = await res.json();
+var resultaatEl = document.getElementById('artikelscanDoorvoerenResultaat');
+if (resultaatEl) {
+resultaatEl.innerHTML = (data.resultaten || []).map(function(r) {
+return '<div style="font-size:12.5px;color:' + (r.ok ? '#1c6b33' : '#a4282d') + '">Artikel ' + r.articleCode + ': ' + (r.ok ? 'bijgewerkt naar ' + r.nieuweVoorraad : 'mislukt - ' + escapeHtml(r.fout || '')) + '</div>';
+}).join('');
+}
+if (data.ok) { if (btn) btn.style.display = 'none'; } else { if (btn) { btn.disabled = false; btn.textContent = 'Opnieuw proberen'; } }
+} catch (e) {
+alert('Doorvoeren mislukt: ' + e.message);
+if (btn) { btn.disabled = false; btn.textContent = 'Doorvoeren naar Lightspeed'; }
+}
+}
+
+function artikelscanInitScanner() {
+var input = document.getElementById('artikelscanScanInput');
+if (!input) return;
+input.addEventListener('keydown', function(e) {
+if (e.key === 'Enter') {
+e.preventDefault();
+var value = input.value.trim();
+input.value = '';
+if (value) artikelscanVerstuurScan(value);
+}
+});
+}
+artikelscanInitScanner();
 
 initAuthSession();
 initPackGoScanner();
