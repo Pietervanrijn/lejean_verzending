@@ -1386,7 +1386,72 @@ const summary = await fetchOrderProductsSummary(order.id);
 const trunkrsLabel = trunkrsLabelsStore[bareOrderNumberKey(order.number)] || null;
 const hasOverride = !!orderOverridesStore[bareOrderNumberKey(order.number)];
 logVerzendkeuzeOnce(order, shippingMethod, isPickup);
-return { ...order, _klant: klant, _ordNummer: ordNummer, _shippingMethod: shippingMethod, _isPickup: isPickup, _printStatus: printStatus, _orderStatus: orderStatus, itemCount: summary.itemCount, quantityOrdered: summary.quantityOrdered, _trunkrsLabel: trunkrsLabel, _hasOverride: hasOverride };
+// Tot 31-12-2026 ging hier `{ ...order, ... }` - het VOLLEDIGE ruwe
+// Lightspeed-orderobject (adresgegevens, betaalinfo, kortingen, alle
+// orderregels, etc.) werd zo bij elke /api/orders-aanroep opnieuw
+// meegestuurd naar de browser, voor alle "lopende" orders tegelijk. Met
+// index.html's automatische ververssing elke 60s (AUTO_REFRESH_MS) op elk
+// open tabblad/inpakstation liep dat op tot verreweg de grootste kostenpost
+// van de Railway-rekening (egress): ~600+ GB/maand, tegenover een luttele
+// paar KB per order aan daadwerkelijk gebruikte velden. Onderstaande lijst
+// is een whitelist van exact de velden die index.html gebruikt (tabel,
+// bewerk-order-modal, pakbon, Afgehaald/Scan & Go) - zie de toelichting bij
+// addressShippingName hieronder voor de twee velden die niet uit Lightspeed
+// zelf komen maar hier alsnog expliciet mee moeten, omdat ze anders stil
+// zouden verdwijnen.
+return {
+id: order.id,
+number: order.number,
+status: order.status,
+createdAt: order.createdAt,
+email: order.email,
+firstname: order.firstname,
+middlename: order.middlename,
+lastname: order.lastname,
+telephone: order.telephone,
+mobile: order.mobile,
+phone: order.phone,
+comment: order.comment,
+memo: order.memo,
+priceIncl: order.priceIncl,
+// Alleen het ene subveld dat index.html hiervan gebruikt (fallback voor
+// het e-mailadres) - niet de rest van dit (vaak met addressBilling* dubbel
+// overlappende) adresobject.
+billingAddress: order.billingAddress ? { email: order.billingAddress.email } : undefined,
+// addressShipping*/addressBilling* kunnen hier ook een door Pieter via de
+// "Bewerk order"-modal opgeslagen handmatige correctie bevatten (zie
+// applyOrderOverride hierboven) - dat loopt al via `order` hierboven, dus
+// zit automatisch goed in onderstaande velden.
+addressShippingName: order.addressShippingName,
+addressShippingStreet: order.addressShippingStreet,
+addressShippingNumber: order.addressShippingNumber,
+addressShippingExtension: order.addressShippingExtension,
+addressShippingZipcode: order.addressShippingZipcode,
+addressShippingCity: order.addressShippingCity,
+addressShippingCountry: order.addressShippingCountry,
+addressBillingZipcode: order.addressBillingZipcode,
+addressBillingCity: order.addressBillingCity,
+addressBillingCountry: order.addressBillingCountry,
+shipmentIsPickup: order.shipmentIsPickup,
+shipmentStatus: order.shipmentStatus,
+// _carrierOverride/_frozenOverride zijn geen Lightspeed-velden maar worden
+// door applyOrderOverride() op `order` geprikt juist zodat ze normaliter
+// via de (nu verwijderde) `...order`-spread meeliften - nu moeten ze dus
+// hier met zoveel woorden mee, anders verdwijnt een opgeslagen "Frozen
+// zending"/vervoerder-correctie stil uit de UI.
+_carrierOverride: order._carrierOverride,
+_frozenOverride: order._frozenOverride,
+_klant: klant,
+_ordNummer: ordNummer,
+_shippingMethod: shippingMethod,
+_isPickup: isPickup,
+_printStatus: printStatus,
+_orderStatus: orderStatus,
+itemCount: summary.itemCount,
+quantityOrdered: summary.quantityOrdered,
+_trunkrsLabel: trunkrsLabel,
+_hasOverride: hasOverride
+};
 });
 if (orderProductsSummaryCacheDirty) { saveOrderProductsSummary(Object.fromEntries(orderProductsSummaryCache)); orderProductsSummaryCacheDirty = false; }
 if (verzendkeuzeLogDirty) { saveVerzendkeuzeLog(verzendkeuzeLogStore); verzendkeuzeLogDirty = false; }
