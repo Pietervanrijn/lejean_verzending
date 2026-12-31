@@ -343,6 +343,42 @@ function migrateOrdPrefixedKeys(store, label) {
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* bestaat al of geen rechten, negeren */ }
 
+// --- Asynchrone, niet-blokkerende bestandsopslag (voor de "hot path":
+// printjobs, printstations, trunkrs-labels, orderstatus) -------------------
+// fs.writeFileSync blokkeert de hele (single-threaded) Node-event loop
+// totdat de schrijfactie naar de Railway-volume helemaal klaar is. Bij een
+// korte hapering van die netwerkvolume (ook een fractie van een seconde kan
+// al genoeg zijn) loopt daardoor ELK verzoek vast dat op dat moment
+// binnenkomt - ook van andere stations/gebruikers - totdat Railway's eigen
+// edge-proxy na ~15s de verbinding afbreekt met een 502 "Application failed
+// to respond" (ontdekt 31-12-2026 via Railway's eigen HTTP-logs, n.a.v. een
+// terugkerende melding van Pieter: bij Scan & Go verschijnt na het scannen
+// van het laatste item soms zo'n Railway-foutpagina, terwijl het label zelf
+// al wel was aangemaakt - Scan & Go doet bij dat moment meerdere van deze
+// writes vlak na elkaar, wat de kans op zo'n stilval vergroot; bij Pack & Go
+// zit er van nature meer lucht tussen de writes).
+// saveFileAsync schrijft daarom altijd asynchroon, met per bestand een eigen
+// wachtrij (writeQueues) zodat 2 kort na elkaar aangeroepen writes naar
+// hetzelfde bestand niet door elkaar heen lopen (schrijven blijft dus in
+// volgorde gebeuren) zonder de rest van de app te blokkeren. Schrijft via
+// een tijdelijk bestand + hernoemen, zodat een crash/herstart middenin een
+// write nooit een half weggeschreven (corrupt) bestand kan achterlaten.
+const writeQueues = new Map();
+function saveFileAsync(filePath, data) {
+  const json = JSON.stringify(data);
+  const prevInQueue = writeQueues.get(filePath) || Promise.resolve();
+  const thisWrite = prevInQueue.then(function() {
+    const tmpPath = filePath + '.tmp';
+    return fs.promises.writeFile(tmpPath, json).then(function() {
+      return fs.promises.rename(tmpPath, filePath);
+    });
+  }).catch(function(e) {
+    console.error('saveFileAsync error voor ' + filePath + ':', e.message);
+  });
+  writeQueues.set(filePath, thisWrite);
+  return thisWrite;
+}
+
 const PRINT_STATUS_FILE = DATA_DIR + '/print-status.json';
 function loadPrintStatus() {
   try { return JSON.parse(fs.readFileSync(PRINT_STATUS_FILE, 'utf8')); } catch(e) { return {}; }
@@ -357,7 +393,7 @@ function loadOrderStatus() {
 try { return JSON.parse(fs.readFileSync(ORDER_STATUS_FILE, 'utf8')); } catch(e) { return {}; }
 }
 function saveOrderStatus(data) {
-try { fs.writeFileSync(ORDER_STATUS_FILE, JSON.stringify(data)); } catch(e) { console.error('saveOrderStatus error:', e.message); }
+saveFileAsync(ORDER_STATUS_FILE, data);
 }
 let orderStatusStore = loadOrderStatus();
 if (migrateOrdPrefixedKeys(printStatusStore, 'print-status')) savePrintStatus(printStatusStore);
@@ -493,7 +529,7 @@ function loadTrunkrsLabels() {
 try { return JSON.parse(fs.readFileSync(TRUNKRS_LABELS_FILE, 'utf8')); } catch(e) { return {}; }
 }
 function saveTrunkrsLabels(data) {
-try { fs.writeFileSync(TRUNKRS_LABELS_FILE, JSON.stringify(data)); } catch(e) { console.error('saveTrunkrsLabels error:', e.message); }
+saveFileAsync(TRUNKRS_LABELS_FILE, data);
 }
 let trunkrsLabelsStore = loadTrunkrsLabels();
 
@@ -677,7 +713,7 @@ function loadPrintStations() {
   try { return JSON.parse(fs.readFileSync(PRINT_STATIONS_FILE, 'utf8')); } catch(e) { return {}; }
 }
 function savePrintStations(data) {
-  try { fs.writeFileSync(PRINT_STATIONS_FILE, JSON.stringify(data)); } catch(e) { console.error('savePrintStations error:', e.message); }
+  saveFileAsync(PRINT_STATIONS_FILE, data);
 }
 let printStationsStore = loadPrintStations();
 
@@ -741,7 +777,7 @@ function loadPrintJobs() {
   try { return JSON.parse(fs.readFileSync(PRINT_JOBS_FILE, 'utf8')); } catch(e) { return {}; }
 }
 function savePrintJobs(data) {
-  try { fs.writeFileSync(PRINT_JOBS_FILE, JSON.stringify(data)); } catch(e) { console.error('savePrintJobs error:', e.message); }
+  saveFileAsync(PRINT_JOBS_FILE, data);
 }
 let printJobsStore = loadPrintJobs();
 
@@ -2920,18 +2956,31 @@ app.get('/api/print-agent/self-update', requirePrintAgentToken, (req, res) => {
   res.send(script);
 });
 
+// Deze route wordt door elk inpakstation continu gepolld (elke paar
+// seconden, ongeacht of er een printjob klaarstaat), en werkte tot 31-12-2026
+// bij elke losse poll ook meteen lastSeenAt naar schijf weg - daarmee was dit
+// de verreweg frequentste schrijfactie in de hele app. printAgentLastSeenAt
+// houdt dat moment nu alleen in het geheugen bij; er wordt pas (asynchroon,
+// zie saveFileAsync) naar schijf geschreven als het al minstens 20s geleden
+// is, zodat een station dat even offline gaat nog steeds op tijd als
+// "niet gezien" te herkennen is zonder bij elke poll te hoeven schrijven.
+const printAgentLastPersistedSeenAt = new Map();
 app.get('/api/print-agent/jobs', requirePrintAgentToken, (req, res) => {
   const station = req.printStation;
-  station.lastSeenAt = new Date().toISOString();
-  savePrintStations(printStationsStore);
+  const now = Date.now();
+  station.lastSeenAt = new Date(now).toISOString();
+  const lastPersisted = printAgentLastPersistedSeenAt.get(station.id) || 0;
+  if (now - lastPersisted > 20000) {
+    printAgentLastPersistedSeenAt.set(station.id, now);
+    savePrintStations(printStationsStore);
+  }
   const jobs = Object.keys(printJobsStore)
     .map(function(id) { return printJobsStore[id]; })
     .filter(function(j) { return j.stationId === station.id && j.status === 'pending'; });
   // Content (de base64-PDF) wordt hier nog gelezen voor de response, maar is
   // daarna niet meer nodig - de print-agent heeft 'm vanaf nu zelf. Door 'm
   // direct uit het opgeslagen record te verwijderen blijft print-jobs.json
-  // klein en blijft de synchrone save hieronder (en bij de ack hierna) snel,
-  // ook na maanden gebruik (zie de opschoning bij opstarten hierboven).
+  // klein, ook na maanden gebruik (zie de opschoning bij opstarten hierboven).
   const responseJobs = jobs.map(function(j) { return { id: j.id, orderNumber: j.orderNumber, type: j.type || 'label', content: j.content != null ? j.content : j.zpl, createdAt: j.createdAt }; });
   jobs.forEach(function(j) { j.status = 'delivered'; j.deliveredAt = new Date().toISOString(); delete j.content; delete j.zpl; });
   if (jobs.length) savePrintJobs(printJobsStore);
