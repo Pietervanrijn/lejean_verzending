@@ -4405,13 +4405,14 @@ var trackUrl = trunkrsTrackingUrl(tl.trunkrsNr, postcode);
 var trackHtml = tl.trunkrsNr ? (trackUrl ? '<a class="tracking-link" href="' + trackUrl + '" target="_blank" rel="noopener">' + escapeHtml(tl.trunkrsNr) + '</a>' : escapeHtml(tl.trunkrsNr)) : '-';
 var datumLabel = escapeHtml(formatLabelDateTime(tl.createdAt));
 // Op verzoek van Pieter (30-12-2026): naast "Datum label" (hierboven, onze
-// eigen serverklok op het moment van aanmaken) ook de aanmaakdatum van het
-// label zoals Trunkrs die zelf vermeldt (getLabelAanmaakDatumTrunkrs) en de
-// leverdatum, beide bij voorkeur rechtstreeks uit de Trunkrs-API i.p.v.
-// lokale/geraden waarden - zelfde korte dd-mm-jjjj-notatie als de
-// "Inkomend"-tabel.
-var aanmaakDatumObj = getLabelAanmaakDatumTrunkrs(o);
-var aanmaakDatum = aanmaakDatumObj ? escapeHtml(aanmaakDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
+// eigen serverklok op het moment van aanmaken) ook de leverdatum, bij
+// voorkeur rechtstreeks uit de Trunkrs-API i.p.v. lokale/geraden waarden -
+// zelfde korte dd-mm-jjjj-notatie als de "Inkomend"-tabel. De aparte
+// "AANMAAK DATUM"-kolom (Trunkrs' eigen aanmaakdatum, via
+// getLabelAanmaakDatumTrunkrs) is op 31-12-2026 weer verwijderd: die was
+// dubbele info t.o.v. "DATUM LABEL" hieronder. De functie zelf blijft
+// bestaan - wordt nog gebruikt door het datumbereik-filter ("Op
+// aanmaakdatum label (Trunkrs)", zie getOrderDateFieldTimestamp).
 var leverDatumObj = getOrderLeverDatum(o);
 var leverDatum = leverDatumObj ? escapeHtml(leverDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
 var printedBy = tl.printedBy ? '<span class="printed-by">' + escapeHtml(tl.printedBy) + '</span>' : '<span class="printed-by niet-geprint">Nog niet geprint</span>';
@@ -4421,7 +4422,6 @@ return '<tr>' +
 '<td><span class="zending-status-badge ' + zst.cls + '">' + (zst.icon ? ZST_GEPRINT_ICON : '') + escapeHtml(zst.label) + '</span></td>' +
 '<td><a class="order-num-link" href="#" onclick="openLightspeedOrder(\'' + idSafe + '\');return false;" title="Openen in Lightspeed">' + ordNummer + '</a></td>' +
 '<td><div class="klant-naam">' + (flag || '') + klant + '</div>' + (email ? '<div class="klant-email">' + email + '</div>' : '') + '</td>' +
-'<td>' + aanmaakDatum + '</td>' +
 '<td>' + leverDatum + '</td>' +
 '<td><div class="ship-method-wrap">' + shipMethodBadgeHtml(o, null, true) + '</div></td>' +
 '<td><div class="klant-adres">' + (flag || '') + countryTitle + '</div></td>' +
@@ -4433,7 +4433,7 @@ return '<tr>' +
 }).join('');
 c.innerHTML = '<div class="orders-table-wrap"><table class="orders-table"><thead><tr>' +
 '<th><input type="checkbox" id="selectAllCheckbox" class="select-all-checkbox" onchange="toggleSelectAll(this)" title="Alles selecteren"></th>' +
-'<th>ZENDING STATUS</th><th>ORDERNUMMER</th><th>NAAM</th><th>AANMAAK DATUM</th><th>LEVERDATUM</th><th>VERZENDMETHODE</th><th>LAND</th><th>TRACKING NUMMER</th><th>DATUM LABEL</th><th>GEPRINT DOOR</th><th></th>' +
+'<th>ZENDING STATUS</th><th>ORDERNUMMER</th><th>NAAM</th><th>LEVERDATUM</th><th>VERZENDMETHODE</th><th>LAND</th><th>TRACKING NUMMER</th><th>DATUM LABEL</th><th>GEPRINT DOOR</th><th></th>' +
 '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
