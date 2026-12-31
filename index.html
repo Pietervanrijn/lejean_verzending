@@ -279,6 +279,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .label-search-input{background:#f8f9fa;border:1.5px solid #e0e0e0;border-radius:6px;padding:8px 18px;font-size:14px;color:#333;outline:none;min-width:240px;transition:border-color .2s;font-family:inherit}
 .label-search-input:focus{border-color:#f0821e}
 .label-toolbar .filter-select{min-width:170px}
+/* Op verzoek van Pieter (1-1-2027): bij het wisselen tussen Inkomend/
+   Gecreeerde labels/Verzonden/Geannuleerd verspringt de pagina, omdat deze 4
+   tabbladen allemaal een eigen toolbar-hoogte hadden (toolbarBox/
+   labelToolbarBox: 2 vaste rijen; verzondenToolbarBox: 1 rij die afhankelijk
+   van de schermbreedte soms wel/soms niet doorloopt naar een 2e regel;
+   geannuleerdToolbarBox: had helemaal geen toolbar). Door ze allemaal
+   dezelfde min-height te geven - gelijk aan de hoogte van de "volste"
+   variant (2 rijen) - blijft #ordersContainer op exact dezelfde positie
+   staan, ongeacht welk van deze 4 tabbladen actief is of hoe breed het
+   scherm is. */
+#toolbarBox,#labelToolbarBox,#verzondenToolbarBox,#geannuleerdToolbarBox{min-height:118px}
 .zending-status-badge{padding:4px 10px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .zst-geprint{background:#e8f5e9;color:#2e7d32}
 .zst-verwerkt{background:#e8f5e9;color:#2e7d32}
@@ -574,6 +585,9 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <input type="text" class="label-search-input" id="verzondenSearchInput" placeholder="Zoek naar zendingen (order, klant, tracking)&hellip;" oninput="applyVerzondenSearch(this.value)">
 <button type="button" class="print-btn" id="verzondenRefreshBtn" onclick="refreshTrunkrsStatuses(true, this)">Statussen verversen</button>
 <span class="filter-count" id="verzondenFilterCount"></span>
+</div>
+<div class="label-toolbar" id="geannuleerdToolbarBox" style="display:none">
+<span class="filter-count" id="geannuleerdFilterCount"></span>
 </div>
 <div id="errorBox"></div>
 <div id="ordersContainer">
@@ -987,6 +1001,8 @@ var labelToolbar = document.getElementById('labelToolbarBox');
 if (labelToolbar) labelToolbar.style.display = (tab === 'label') ? 'flex' : 'none';
 var verzondenToolbar = document.getElementById('verzondenToolbarBox');
 if (verzondenToolbar) verzondenToolbar.style.display = (tab === 'verzonden') ? 'flex' : 'none';
+var geannuleerdToolbar = document.getElementById('geannuleerdToolbarBox');
+if (geannuleerdToolbar) geannuleerdToolbar.style.display = (tab === 'geannuleerd') ? 'flex' : 'none';
 if (tab === 'label' || tab === 'verzonden') refreshTrunkrsStatuses();
 if (isPackGo) {
 updatePackGoGateVisibility();
@@ -1261,6 +1277,10 @@ document.getElementById('count').textContent = filtered.length;
 document.getElementById('filterCount').textContent = (selectedMethod || selectedPrint)
 ? filtered.length + ' van ' + allOrders.length + ' orders'
 : allOrders.length + ' orders totaal';
+if (currentTab === 'geannuleerd') {
+var geannuleerdFc = document.getElementById('geannuleerdFilterCount');
+if (geannuleerdFc) geannuleerdFc.textContent = filtered.length + ' geannuleerde orders';
+}
 renderOrders(filtered);
 updateSelection();
 }
