@@ -1737,11 +1737,14 @@ let ordersResultCache = { data: null, ts: 0 };
 let ordersFetchInFlight = null;
 const ORDERS_CACHE_MS = 10000;
 
-app.get('/api/orders', async (req, res) => {
-try {
+// Uit /api/orders getrokken (31-12-2026) zodat de Artikelscan-functionaliteit
+// hieronder (open-orders-check bij "Vervangen"-tellingen) dezelfde al
+// gecachete orderlijst kan hergebruiken in plaats van Lightspeed nog een keer
+// te belasten.
+async function getCurrentOrdersPayload() {
 const now = Date.now();
 if (ordersResultCache.data && (now - ordersResultCache.ts) < ORDERS_CACHE_MS) {
-return res.json(ordersResultCache.data);
+return ordersResultCache.data;
 }
 if (!ordersFetchInFlight) {
 ordersFetchInFlight = (async () => {
@@ -1759,7 +1762,12 @@ ordersResultCache = { data: payload, ts: Date.now() };
 return payload;
 })().finally(() => { ordersFetchInFlight = null; });
 }
-const payload = await ordersFetchInFlight;
+return ordersFetchInFlight;
+}
+
+app.get('/api/orders', async (req, res) => {
+try {
+const payload = await getCurrentOrdersPayload();
 res.json(payload);
 } catch(e) {
 console.error('API error:', e.message);
@@ -3315,6 +3323,321 @@ bestaand.onderdelen = (bestaand.onderdelen || []).filter(function(o) { return o.
 if (!bestaand.onderdelen.length) delete samengesteldeArtikelenStore[key]; else samengesteldeArtikelenStore[key] = bestaand;
 saveSamengesteldeArtikelen(samengesteldeArtikelenStore);
 res.json({ ok: true });
+});
+
+// ===========================================================================
+// Artikelscan: voorraad bijwerken in Lightspeed door het scannen van eigen
+// gewicht-etiketten (zelfde formaat als Scan & Go) en leveranciersbarcodes
+// (op verzoek van Pieter, 31-12-2026).
+//
+// Twee soorten sessies:
+// - "toevoegen": het gescande aantal wordt bij de HUIDIGE Lightspeed-
+//   voorraad OPGETELD (bv. een nieuwe levering wordt bijgeboekt).
+// - "vervangen": de HELE voorraad van een artikel wordt in één keer gescand
+//   (nulmeting) - het gescande aantal VERVANGT de voorraad, maar wordt eerst
+//   verminderd met de hoeveelheid van datzelfde artikel die nog in
+//   openstaande (niet-verzonden, niet-geannuleerde) orders staat: die
+//   eenheden liggen weliswaar nog fysiek in het magazijn, maar zijn al aan
+//   een klant toegezegd en horen dus niet als "nog verkoopbare voorraad" te
+//   gelden (zie getOpenOrderQuantityForArticle hieronder - automatische
+//   aftrek, zoals met Pieter afgesproken).
+//
+// Scannen kan door iedereen (inpak + beheer) binnen een lopende sessie. Het
+// voorstel bekijken en daadwerkelijk doorvoeren naar Lightspeed kan alleen
+// door beheer (requireAdmin) - scannen alleen is dus nooit genoeg om zelf
+// voorraad in Lightspeed te wijzigen. Sessies worden benoemd (bv. "Telling
+// 31-12") en blijven als geschiedenis bewaard, in plaats van één doorlopende
+// gedeelde scanlijst.
+// ===========================================================================
+
+const ARTIKELSCAN_FILE = DATA_DIR + '/artikelscan-sessies.json';
+function loadArtikelscanSessies() {
+try { return JSON.parse(fs.readFileSync(ARTIKELSCAN_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveArtikelscanSessies(data) {
+try { fs.writeFileSync(ARTIKELSCAN_FILE, JSON.stringify(data)); } catch(e) { console.error('saveArtikelscanSessies error:', e.message); }
+}
+let artikelscanStore = loadArtikelscanSessies();
+
+function requireAdmin(req, res, next) {
+if (!req.ljSession || req.ljSession.role !== 'admin') {
+return res.status(403).json({ error: 'Alleen beheer kan dit doen.' });
+}
+next();
+}
+
+function nieuwArtikelscanId() {
+return 'as_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+}
+
+// Zelfde barcode-indeling als parseLejeanBarcode() in index.html (zie de
+// toelichting daar: 13-cijferige EAN van de DIGI/WinDigi-weegschalen,
+// cijfers 3-7 = artikelcode, cijfers 9-12 = gewicht in grammen, laatste
+// cijfer = standaard EAN-13-controlecijfer). Hier server-side nodig omdat
+// matchen (en de Lightspeed-aanroepen) server-side gebeurt.
+function parseLejeanBarcodeServer(raw) {
+const code = String(raw || '').trim();
+if (!/^[0-9]{13}$/.test(code)) return null;
+const digits = code.split('').map(Number);
+let sum = 0;
+for (let i = 0; i < 12; i++) sum += digits[i] * (i % 2 === 0 ? 1 : 3);
+const check = (10 - (sum % 10)) % 10;
+if (check !== digits[12]) return null;
+const codeField = code.slice(2, 7);
+return {
+articleCode: parseInt(codeField, 10),
+articleCodeAlt: parseInt(codeField.slice(0, 4), 10),
+weightGrams: parseInt(code.slice(8, 12), 10)
+};
+}
+
+// Matcht één scan tegen een bekend artikel: eerst ons eigen etiketformaat,
+// anders een leveranciersbarcode (leverancierBarcodesStore) - dezelfde
+// volgorde als Scan & Go al hanteert bij het scannen van orderregels.
+function matchArtikelscanBarcode(raw) {
+const eigen = parseLejeanBarcodeServer(raw);
+if (eigen) {
+return { matchType: 'eigen', articleCode: eigen.articleCode, articleCodeAlt: eigen.articleCodeAlt, weightGrams: eigen.weightGrams };
+}
+const gekoppeld = leverancierBarcodesStore[String(raw).trim()];
+if (gekoppeld && gekoppeld.articleCode) {
+return { matchType: 'leverancier', articleCode: parseInt(gekoppeld.articleCode, 10), weightGrams: null };
+}
+return { matchType: 'ongematched', articleCode: null, weightGrams: null };
+}
+
+// Zoekt hoeveel stuks van een artikel nog in openstaande (niet-verzonden,
+// niet-geannuleerde) orders staan. Hergebruikt dezelfde gecachete orderlijst
+// als /api/orders (getCurrentOrdersPayload) en de per-order productcache
+// (fetchOrderProductsRaw) - geen extra belasting van de Lightspeed-API voor
+// orders die toch al in de app zichtbaar zijn.
+async function getOpenOrderQuantityForArticle(articleCode) {
+const payload = await getCurrentOrdersPayload();
+const openOrders = (payload.orders || []).filter(function(o) {
+const status = o._orderStatus || 'inkomend';
+return status !== 'verzonden' && status !== 'geannuleerd';
+});
+let totaal = 0;
+const orderNummers = [];
+for (const o of openOrders) {
+let producten;
+try { producten = await fetchOrderProductsRaw(o.id); } catch(e) { continue; }
+if (!producten || !producten.length) continue;
+let gevonden = 0;
+for (const p of producten) {
+const code = parseInt(p.articleCode != null ? p.articleCode : (p.sku != null ? p.sku : p.code), 10);
+if (code === articleCode) {
+gevonden += parseInt(p.quantityOrdered != null ? p.quantityOrdered : (p.quantity != null ? p.quantity : (p.amount != null ? p.amount : 1)), 10) || 0;
+}
+}
+if (gevonden > 0) { totaal += gevonden; orderNummers.push(o._ordNummer || o.number); }
+}
+return { aantal: totaal, orders: orderNummers };
+}
+
+// --- Lightspeed: variant opzoeken/bijwerken op basis van artikelcode ------
+// Nog niet eerder gebruikt in deze app (tot dusver alleen orders/producten
+// VAN een order gelezen, nooit de productcatalogus zelf). De exacte
+// veldnamen van de Variant-resource staan achter een afgeschermde
+// developer-portal en konden niet met 100% zekerheid worden bevestigd;
+// onderstaande is de best mogelijke inschatting op basis van de publieke
+// documentatie (variants.json, filterbaar op articleCode; voorraadveld
+// vermoedelijk "stockLevel"). Mocht Lightspeed een andere veldnaam
+// verwachten, dan komt dat als duidelijke foutmelding terug in het
+// goedkeurscherm (zie de catch bij /goedkeuren hieronder) - dan passen we
+// de veldnaam in 1 regel aan zodra we de echte foutmelding zien.
+async function fetchLightspeedVariantByArticleCode(articleCode) {
+const r = await axios.get('https://api.webshopapp.com/' + SHOP + '/variants.json', {
+headers: apiHeaders(),
+params: { articleCode: articleCode, limit: 1 }
+});
+const variants = (r.data && r.data.variants) || [];
+return variants.length ? variants[0] : null;
+}
+
+async function updateLightspeedVariantStock(variantId, nieuweVoorraad) {
+await axios.put('https://api.webshopapp.com/' + SHOP + '/variants/' + variantId + '.json', {
+variant: { stockLevel: Math.max(0, nieuweVoorraad) }
+}, { headers: apiHeaders() });
+}
+
+app.get('/api/artikelscan/sessies', (req, res) => {
+const lijst = Object.keys(artikelscanStore).map(function(id) {
+const s = artikelscanStore[id];
+return { id: id, naam: s.naam, type: s.type, status: s.status, aangemaaktOp: s.aangemaaktOp, aangemaaktDoor: s.aangemaaktDoor, aantalScans: (s.scans || []).length };
+}).sort(function(a, b) { return (b.aangemaaktOp || '').localeCompare(a.aangemaaktOp || ''); });
+res.json({ sessies: lijst });
+});
+
+app.post('/api/artikelscan/sessies', (req, res) => {
+const body = req.body || {};
+const naam = body.naam != null ? String(body.naam).trim() : '';
+const type = body.type === 'vervangen' ? 'vervangen' : (body.type === 'toevoegen' ? 'toevoegen' : null);
+if (!naam) return res.status(400).json({ error: 'Geef de sessie een naam (bv. "Telling 31-12").' });
+if (!type) return res.status(400).json({ error: 'Kies type "toevoegen" of "vervangen".' });
+const id = nieuwArtikelscanId();
+artikelscanStore[id] = {
+id: id,
+naam: naam,
+type: type,
+status: 'open',
+aangemaaktOp: new Date().toISOString(),
+aangemaaktDoor: (req.ljSession && (req.ljSession.naam || req.ljSession.email)) || 'onbekend',
+scans: []
+};
+saveArtikelscanSessies(artikelscanStore);
+res.json({ ok: true, id: id, sessie: artikelscanStore[id] });
+});
+
+app.get('/api/artikelscan/sessies/:id', (req, res) => {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+res.json(s);
+});
+
+app.post('/api/artikelscan/sessies/:id/scan', (req, res) => {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+if (s.status !== 'open') return res.status(400).json({ error: 'Deze sessie is al afgesloten.' });
+const raw = req.body && req.body.raw != null ? String(req.body.raw).trim() : '';
+if (!raw) return res.status(400).json({ error: 'Lege scan.' });
+const match = matchArtikelscanBarcode(raw);
+const scan = {
+id: nieuwArtikelscanId(),
+raw: raw,
+matchType: match.matchType,
+articleCode: match.articleCode,
+weightGrams: match.weightGrams,
+scannedAt: new Date().toISOString(),
+scannedDoor: (req.ljSession && (req.ljSession.naam || req.ljSession.email)) || 'onbekend'
+};
+s.scans.push(scan);
+saveArtikelscanSessies(artikelscanStore);
+res.json({ ok: true, scan: scan });
+});
+
+app.delete('/api/artikelscan/sessies/:id/scans/:scanId', (req, res) => {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+if (s.status !== 'open') return res.status(400).json({ error: 'Deze sessie is al afgesloten.' });
+const voor = s.scans.length;
+s.scans = s.scans.filter(function(sc) { return sc.id !== req.params.scanId; });
+if (s.scans.length === voor) return res.status(404).json({ error: 'Scan niet gevonden.' });
+saveArtikelscanSessies(artikelscanStore);
+res.json({ ok: true });
+});
+
+app.post('/api/artikelscan/sessies/:id/afsluiten', (req, res) => {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+if (s.status === 'open') { s.status = 'klaar'; s.afgeslotenOp = new Date().toISOString(); saveArtikelscanSessies(artikelscanStore); }
+res.json({ ok: true });
+});
+
+app.post('/api/artikelscan/sessies/:id/heropenen', requireAdmin, (req, res) => {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+if (s.status === 'klaar') { s.status = 'open'; delete s.afgeslotenOp; saveArtikelscanSessies(artikelscanStore); }
+res.json({ ok: true });
+});
+
+// Groepeert de losse scans van een sessie per artikelcode en berekent per
+// artikel het voorstel: huidige Lightspeed-voorraad, gescand aantal, en de
+// voorgestelde nieuwe voorraad (toevoegen: optellen; vervangen: gescand
+// aantal minus nog openstaande orderhoeveelheid van datzelfde artikel).
+// Alleen voor beheer (requireAdmin) - hierin zitten de live Lightspeed-
+// aanroepen die bepalen wat er straks daadwerkelijk wordt doorgevoerd.
+app.get('/api/artikelscan/sessies/:id/voorstel', requireAdmin, async (req, res) => {
+try {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+const perArtikel = {};
+const ongematched = [];
+(s.scans || []).forEach(function(scan) {
+if (!scan.articleCode) { ongematched.push(scan); return; }
+const key = String(scan.articleCode);
+if (!perArtikel[key]) perArtikel[key] = { articleCode: scan.articleCode, gescand: 0, scans: [] };
+perArtikel[key].gescand += 1;
+perArtikel[key].scans.push(scan.id);
+});
+const regels = await mapWithConcurrency(Object.values(perArtikel), 4, async function(regel) {
+let variant = null;
+let variantFout = null;
+try { variant = await fetchLightspeedVariantByArticleCode(regel.articleCode); } catch(e) { variantFout = e.response ? ('HTTP ' + e.response.status) : e.message; }
+const huidigeVoorraad = variant ? (variant.stockLevel != null ? variant.stockLevel : variant.stock) : null;
+let openOrderInfo = { aantal: 0, orders: [] };
+if (s.type === 'vervangen') {
+try { openOrderInfo = await getOpenOrderQuantityForArticle(regel.articleCode); } catch(e) { /* best effort */ }
+}
+const nieuweVoorraad = s.type === 'vervangen'
+? Math.max(0, regel.gescand - openOrderInfo.aantal)
+: (huidigeVoorraad != null ? huidigeVoorraad + regel.gescand : null);
+return {
+articleCode: regel.articleCode,
+titel: variant ? [variant.product && variant.product.title, variant.title].filter(Boolean).join(' - ') : null,
+gevondenInLightspeed: !!variant,
+variantId: variant ? variant.id : null,
+variantFout: variantFout,
+huidigeVoorraad: huidigeVoorraad,
+gescand: regel.gescand,
+openstaandeOrders: openOrderInfo.aantal,
+openstaandeOrderNummers: openOrderInfo.orders,
+nieuweVoorraad: nieuweVoorraad
+};
+});
+res.json({
+sessie: { id: s.id, naam: s.naam, type: s.type, status: s.status },
+regels: regels.sort(function(a, b) { return a.articleCode - b.articleCode; }),
+ongematched: ongematched
+});
+} catch(e) {
+console.error('Artikelscan voorstel-fout:', e.message);
+res.status(500).json({ error: e.message });
+}
+});
+
+// Voert het voorstel daadwerkelijk door naar Lightspeed (voorraad per
+// gevonden variant bijwerken) en sluit de sessie af als "verwerkt". Alleen
+// voor beheer. Nieuwe-variant-aanmaken voor ongematchte eigen-barcodes is
+// bewust (nog) niet geautomatiseerd: Lightspeed's API lijkt dit volgens de
+// (beperkt beschikbare) documentatie niet te ondersteunen voor variants -
+// die regels blijven hier dus met een duidelijke melding staan zodat Pieter
+// ze (voorlopig) zelf in Lightspeed aanmaakt.
+app.post('/api/artikelscan/sessies/:id/goedkeuren', requireAdmin, async (req, res) => {
+try {
+const s = artikelscanStore[req.params.id];
+if (!s) return res.status(404).json({ error: 'Sessie niet gevonden.' });
+if (s.status === 'verwerkt') return res.status(400).json({ error: 'Deze sessie is al doorgevoerd.' });
+const regelsBody = Array.isArray(req.body && req.body.regels) ? req.body.regels : [];
+const resultaten = [];
+for (const regel of regelsBody) {
+const articleCode = parseInt(regel.articleCode, 10);
+const variantId = regel.variantId;
+const nieuweVoorraad = parseInt(regel.nieuweVoorraad, 10);
+if (!variantId || isNaN(nieuweVoorraad)) {
+resultaten.push({ articleCode: articleCode, ok: false, fout: 'Geen variant-id of ongeldige nieuwe voorraad - overgeslagen.' });
+continue;
+}
+try {
+await updateLightspeedVariantStock(variantId, nieuweVoorraad);
+resultaten.push({ articleCode: articleCode, ok: true, nieuweVoorraad: nieuweVoorraad });
+} catch(e) {
+const detail = e.response ? ('HTTP ' + e.response.status + ': ' + JSON.stringify(e.response.data)) : e.message;
+console.error('Artikelscan: voorraad bijwerken mislukt voor artikel ' + articleCode + ':', detail);
+resultaten.push({ articleCode: articleCode, ok: false, fout: detail });
+}
+}
+const alleGeslaagd = resultaten.every(function(r) { return r.ok; });
+s.status = alleGeslaagd ? 'verwerkt' : 'deels_verwerkt';
+s.verwerktOp = new Date().toISOString();
+s.verwerktDoor = (req.ljSession && (req.ljSession.naam || req.ljSession.email)) || 'onbekend';
+s.verwerktResultaat = resultaten;
+saveArtikelscanSessies(artikelscanStore);
+res.json({ ok: alleGeslaagd, resultaten: resultaten });
+} catch(e) {
+console.error('Artikelscan goedkeuren-fout:', e.message);
+res.status(500).json({ error: e.message });
+}
 });
 
 // Legt vast wie een label heeft geprint (voor de "Geprint door"-kolom).
