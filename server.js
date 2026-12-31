@@ -735,6 +735,25 @@ function saveLeverancierBarcodes(data) {
 }
 let leverancierBarcodesStore = loadLeverancierBarcodes();
 
+// --- "Scan en Go": samengestelde artikelen (pakketten zoals BBQ-pakketten) -
+// Sommige artikelen die LeJean verkoopt bestaan zelf uit meerdere losse
+// artikelen die ook los verkocht worden (bv. een "BBQ pakket" van spareribs +
+// kipspiesjes + saus). Lightspeed kent dit verband niet - de order toont
+// alleen de pakket-artikelcode met een aantal, niet waar dat pakket uit
+// bestaat. Daarom leggen we dat hier zelf vast: artikelcode van het pakket
+// (als string-key) -> { omschrijving, onderdelen:[{articleCode, aantal,
+// omschrijving}, ...] }. Wordt door index.html (expandBundleProducts, Scan en
+// Go) gebruikt om zo'n pakket-orderregel uit te klappen naar de losse
+// onderdelen die de inpakker daadwerkelijk scant.
+const SAMENGESTELDE_ARTIKELEN_FILE = DATA_DIR + '/samengestelde-artikelen.json';
+function loadSamengesteldeArtikelen() {
+  try { return JSON.parse(fs.readFileSync(SAMENGESTELDE_ARTIKELEN_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveSamengesteldeArtikelen(data) {
+  try { fs.writeFileSync(SAMENGESTELDE_ARTIKELEN_FILE, JSON.stringify(data)); } catch(e) { console.error('saveSamengesteldeArtikelen error:', e.message); }
+}
+let samengesteldeArtikelenStore = loadSamengesteldeArtikelen();
+
 // --- Afdrukopties: inpakstations + print-agent ---------------------------
 // Elk inpakstation heeft zijn eigen (netwerk)labelprinter (Zebra/Intermec,
 // aangesproken via IP - geen normale Windows/Mac-printerinstallatie). Omdat
@@ -3184,6 +3203,52 @@ const barcode = decodeURIComponent(req.params.barcode);
 if (!leverancierBarcodesStore[barcode]) return res.status(404).json({ error: 'Barcode niet gevonden.' });
 delete leverancierBarcodesStore[barcode];
 saveLeverancierBarcodes(leverancierBarcodesStore);
+res.json({ ok: true });
+});
+
+// --- Instellingenpaneel: "Scan en Go" - samengestelde artikelen (pakketten) -
+// Eén POST voegt steeds 1 onderdeel toe aan 1 pakket (zelfde eenvoudige
+// "voeg 1 regel toe"-opzet als de leveranciersbarcodes hierboven) - meerdere
+// POSTs met dezelfde pakket-artikelcode bouwen zo de lijst van onderdelen
+// van dat pakket op. Een onderdeel dat al in het pakket zit (zelfde
+// artikelcode) wordt bijgewerkt i.p.v. verdubbeld.
+app.get('/api/settings/samengestelde-artikelen', (req, res) => {
+const lijst = Object.keys(samengesteldeArtikelenStore).map(function(code) {
+const pk = samengesteldeArtikelenStore[code];
+return { articleCode: parseInt(code, 10), omschrijving: pk.omschrijving || '', onderdelen: pk.onderdelen || [] };
+}).sort(function(a, b) { return a.articleCode - b.articleCode; });
+res.json({ pakketten: lijst });
+});
+
+app.post('/api/settings/samengestelde-artikelen', (req, res) => {
+const body = req.body || {};
+const articleCode = parseInt(body.articleCode, 10);
+const omschrijving = body.omschrijving != null ? String(body.omschrijving).trim() : '';
+const onderdeelArticleCode = parseInt(body.onderdeelArticleCode, 10);
+const onderdeelAantal = parseInt(body.onderdeelAantal, 10) || 1;
+const onderdeelOmschrijving = body.onderdeelOmschrijving != null ? String(body.onderdeelOmschrijving).trim() : '';
+if (!articleCode || articleCode <= 0) return res.status(400).json({ error: 'Artikelcode van het pakket moet een geldig nummer zijn.' });
+if (!onderdeelArticleCode || onderdeelArticleCode <= 0) return res.status(400).json({ error: 'Artikelcode van het onderdeel moet een geldig nummer zijn.' });
+if (articleCode === onderdeelArticleCode) return res.status(400).json({ error: 'Een pakket kan niet zichzelf als onderdeel bevatten.' });
+const key = String(articleCode);
+const bestaand = samengesteldeArtikelenStore[key] || { omschrijving: '', onderdelen: [] };
+if (omschrijving) bestaand.omschrijving = omschrijving;
+const idx = bestaand.onderdelen.findIndex(function(o) { return o.articleCode === onderdeelArticleCode; });
+const nieuwOnderdeel = { articleCode: onderdeelArticleCode, aantal: onderdeelAantal, omschrijving: onderdeelOmschrijving };
+if (idx === -1) bestaand.onderdelen.push(nieuwOnderdeel); else bestaand.onderdelen[idx] = nieuwOnderdeel;
+samengesteldeArtikelenStore[key] = bestaand;
+saveSamengesteldeArtikelen(samengesteldeArtikelenStore);
+res.json({ ok: true });
+});
+
+app.delete('/api/settings/samengestelde-artikelen/:articleCode/:onderdeelArticleCode', (req, res) => {
+const key = String(parseInt(req.params.articleCode, 10));
+const onderdeelCode = parseInt(req.params.onderdeelArticleCode, 10);
+const bestaand = samengesteldeArtikelenStore[key];
+if (!bestaand) return res.status(404).json({ error: 'Pakket niet gevonden.' });
+bestaand.onderdelen = (bestaand.onderdelen || []).filter(function(o) { return o.articleCode !== onderdeelCode; });
+if (!bestaand.onderdelen.length) delete samengesteldeArtikelenStore[key]; else samengesteldeArtikelenStore[key] = bestaand;
+saveSamengesteldeArtikelen(samengesteldeArtikelenStore);
 res.json({ ok: true });
 });
 
