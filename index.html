@@ -5495,7 +5495,7 @@ artikelscanHuidigVoorstel = data;
 var rows = (data.regels || []).map(function(r) {
 var extra = s.type === 'vervangen' && r.openstaandeOrders ? ' (-' + r.openstaandeOrders + ' open: ' + (r.openstaandeOrderNummers || []).join(', ') + ')' : '';
 return '<tr class="' + (r.gevondenInLightspeed ? '' : 'niet-gevonden') + '">' +
-'<td>' + r.articleCode + (r.titel ? '<br><span style="color:#888;font-size:12px">' + escapeHtml(r.titel) + '</span>' : '') + '</td>' +
+'<td>' + r.articleCode + (r.gescandeCode ? ' <span style="color:#888;font-size:12px">(gescand als ' + r.gescandeCode + ')</span>' : '') + (r.titel ? '<br><span style="color:#888;font-size:12px">' + escapeHtml(r.titel) + '</span>' : '') + '</td>' +
 '<td>' + (r.gevondenInLightspeed ? (r.huidigeVoorraad != null ? r.huidigeVoorraad : '?') : 'niet gevonden in LS' + (r.variantFout ? ' (' + escapeHtml(r.variantFout) + ')' : '')) + '</td>' +
 '<td>' + r.gescand + extra + '</td>' +
 '<td><b>' + (r.nieuweVoorraad != null ? r.nieuweVoorraad : '-') + '</b></td>' +
