@@ -82,6 +82,51 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .empty-icon{font-size:64px;margin-bottom:16px}
 .empty p{font-size:16px}
 .error-box{background:#ffebee;color:#c62828;border-radius:12px;padding:16px 20px;margin-bottom:16px;font-weight:500}
+/* Insights-tab (1-1-2027, nagebouwd uit de Halalmeat-beheer-app): eigen,
+   losse stijlen i.p.v. de generieke orders-tabel - stat-cards, per-dag-
+   balken en een per-inpakker-tabel, net als de rest van de app met witte
+   kaarten (border-radius 12px, zachte schaduw) op de lichte achtergrond. */
+.insights-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:12px}
+.insights-heading{font-size:22px;color:#33401f;font-weight:700}
+.insights-period-picker{display:flex;align-items:center;gap:8px;font-size:13px;color:#555}
+.insights-period-picker select{border:1px solid #ddd;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:600;color:#33401f;background:#fff;cursor:pointer}
+.insights-subtabs{display:flex;gap:4px;margin-bottom:20px;border-bottom:1px solid #e3e1d8}
+.insights-subtab-btn{border:none;background:transparent;padding:10px 16px;font-size:13.5px;font-weight:600;color:#888;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .15s,border-color .15s}
+.insights-subtab-btn:hover{color:#33401f}
+.insights-subtab-btn.active{color:#33401f;border-bottom-color:#f0821e}
+.insights-cards-row{display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.insights-card{background:#fff;border-radius:12px;padding:18px 22px;box-shadow:0 2px 8px rgba(0,0,0,.08);flex:1 1 170px;min-width:150px}
+.insights-card-num{font-size:26px;font-weight:700;color:#33401f;line-height:1.2}
+.insights-card-label{font-size:12.5px;color:#777;margin-top:4px;font-weight:600}
+.insights-card-sub{font-size:11.5px;color:#999;margin-top:2px}
+.insights-panel{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:20px 24px;margin-bottom:20px}
+.insights-panel-title{font-size:14.5px;font-weight:700;color:#33401f;margin-bottom:16px}
+.insights-daybar-row{display:flex;align-items:center;gap:14px;padding:9px 0;border-bottom:1px solid #f3f2ec}
+.insights-daybar-row:last-child{border-bottom:none}
+.insights-daybar-label{flex:0 0 150px;font-size:13px;color:#444;font-weight:600}
+.insights-daybar-label small{display:block;font-weight:400;color:#999;font-size:11px}
+.insights-daybar-track{flex:1;height:10px;border-radius:5px;background:#f0efe8;overflow:hidden;display:flex}
+.insights-daybar-seg{height:100%}
+.insights-daybar-count{flex:0 0 auto;font-size:12px;color:#777;white-space:nowrap;min-width:150px;text-align:right}
+.insights-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.insights-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:#777;margin-bottom:14px}
+.insights-table{width:100%;border-collapse:collapse;font-size:13px}
+.insights-table th{text-align:left;font-size:11px;color:#999;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding:8px 10px;border-bottom:2px solid #f3f2ec}
+.insights-table td{padding:10px 10px;border-bottom:1px solid #f3f2ec;color:#333}
+.insights-table tr:last-child td{border-bottom:none}
+.insights-empty{color:#999;font-size:13px;padding:14px 0;text-align:center}
+.insights-error-form{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.insights-error-form .insights-field-full{grid-column:1 / -1}
+.insights-error-form label{display:block;font-size:12px;font-weight:600;color:#555;margin-bottom:5px}
+.insights-error-form input,.insights-error-form select,.insights-error-form textarea{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px 11px;font-size:13.5px;font-family:inherit;color:#333}
+.insights-error-form textarea{resize:vertical;min-height:56px}
+.insights-error-submit-btn{background:#33401f;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-size:13.5px;font-weight:600;cursor:pointer}
+.insights-error-submit-btn:hover{background:#242e16}
+.insights-error-feedback{font-size:12.5px;margin-top:10px}
+.insights-error-feedback.ok{color:#2e7d32}
+.insights-error-feedback.err{color:#c62828}
+.insights-errors-list-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #f3f2ec;font-size:12.5px}
+.insights-errors-list-row:last-child{border-bottom:none}
 .orders-table-wrap{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}
 .orders-table{width:100%;border-collapse:collapse}
 .orders-table thead tr{background:#fff;border-bottom:2px solid #f6f5f0}
@@ -479,6 +524,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <button type="button" class="tab-btn" id="tab-afgehaald" onclick="switchTab('afgehaald')">Afgehaald</button>
 <button type="button" class="tab-btn" id="tab-packgo" onclick="switchTab('packgo')">Pack &amp; Go</button>
 <button type="button" class="tab-btn" id="tab-scango" onclick="switchTab('scango')">Scan &amp; Go</button>
+<button type="button" class="tab-btn" id="tab-insights" onclick="switchTab('insights')">Insights</button>
 </div>
 <div class="header-right">
 <span class="session-badge" id="sessionBadge">Ingelogd als <b id="sessionBadgeNaam"></b><button type="button" class="session-logout-btn" onclick="logoutSession()">Uitloggen</button></span>
@@ -770,6 +816,24 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <div id="afgehaaldResult"></div>
 </div>
 </div>
+<div id="insightsContainer" style="display:none">
+<div class="insights-topbar">
+<h2 class="insights-heading">Insights</h2>
+<div class="insights-period-picker">
+<label for="insightsPeriodSelect">Periode</label>
+<select id="insightsPeriodSelect" onchange="loadInsights()">
+<option value="week">Deze week</option>
+<option value="month" selected>Deze maand</option>
+</select>
+</div>
+</div>
+<div class="insights-subtabs">
+<button type="button" class="insights-subtab-btn active" id="insights-sub-zendingen" onclick="switchInsightsSubtab('zendingen')">Zendingen</button>
+<button type="button" class="insights-subtab-btn" id="insights-sub-inpakken" onclick="switchInsightsSubtab('inpakken')">Inpakken</button>
+<button type="button" class="insights-subtab-btn" id="insights-sub-bezorging" onclick="switchInsightsSubtab('bezorging')">Bezorging</button>
+</div>
+<div id="insightsBody"></div>
+</div>
 <div class="modal-overlay" id="afgehaaldInfoModal">
 <div class="modal-panel" style="max-width:440px">
 <h3 style="margin-bottom:10px;color:#0d3b66;font-size:16px">Wat is single scan?</h3>
@@ -989,23 +1053,26 @@ var TAB_LABELS = { inkomend: 'Orders klaar voor verzending', label: 'Labels aang
 
 function switchTab(tab) {
 currentTab = tab;
-['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango'].forEach(function(t) {
+['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango','insights'].forEach(function(t) {
 var btn = document.getElementById('tab-' + t);
 if (btn) btn.classList.toggle('active', t === tab);
 });
 var isPackGo = (tab === 'packgo');
 var isAfgehaald = (tab === 'afgehaald');
 var isScanGo = (tab === 'scango');
+var isInsights = (tab === 'insights');
 var statsBox = document.getElementById('statsBox');
 var ordersContainer = document.getElementById('ordersContainer');
 var packGoContainer = document.getElementById('packGoContainer');
 var afgehaaldContainer = document.getElementById('afgehaaldContainer');
 var scanGoContainer = document.getElementById('scanGoContainer');
-if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald || isScanGo) ? 'none' : 'flex';
-if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald || isScanGo) ? 'none' : '';
+var insightsContainer = document.getElementById('insightsContainer');
+if (statsBox) statsBox.style.display = (isPackGo || isAfgehaald || isScanGo || isInsights) ? 'none' : 'flex';
+if (ordersContainer) ordersContainer.style.display = (isPackGo || isAfgehaald || isScanGo || isInsights) ? 'none' : '';
 if (packGoContainer) packGoContainer.style.display = isPackGo ? '' : 'none';
 if (afgehaaldContainer) afgehaaldContainer.style.display = isAfgehaald ? '' : 'none';
 if (scanGoContainer) scanGoContainer.style.display = isScanGo ? '' : 'none';
+if (insightsContainer) insightsContainer.style.display = isInsights ? '' : 'none';
 var toolbar = document.getElementById('toolbarBox');
 if (toolbar) toolbar.style.display = (tab === 'inkomend') ? 'flex' : 'none';
 var labelToolbar = document.getElementById('labelToolbarBox');
@@ -1015,6 +1082,7 @@ if (verzondenToolbar) verzondenToolbar.style.display = (tab === 'verzonden') ? '
 var geannuleerdToolbar = document.getElementById('geannuleerdToolbarBox');
 if (geannuleerdToolbar) geannuleerdToolbar.style.display = (tab === 'geannuleerd') ? 'flex' : 'none';
 if (tab === 'label' || tab === 'verzonden') refreshTrunkrsStatuses();
+if (isInsights) { loadInsights(); return; }
 if (isPackGo) {
 updatePackGoGateVisibility();
 var input = document.getElementById('packGoScanInput');
@@ -1060,6 +1128,203 @@ if (titleEl) titleEl.textContent = TAB_LABELS[tab] || '';
 // overige tabbladen (bv. "Gecreëerde labels": groot getal + titel eronder),
 // dus #count blijft hier - anders dan eerder - gewoon zichtbaar.
 applyFilter();
+}
+
+// ============================================================================
+// Insights-tab (1-1-2027, nagebouwd uit de Halalmeat-beheer-app, in overleg
+// met Pieter beperkt tot Zendingen/Inpakken/Bezorging - Marge/Marketing/
+// Klantwaarde/Reviews vereisen databronnen die deze app niet heeft).
+// Haalt 1x per periode-keuze alles op bij /api/insights en bewaart het
+// resultaat in insightsData - het wisselen van subtabblad bouwt alleen
+// insightsBody opnieuw op uit die al opgehaalde data, zonder opnieuw te
+// fetchen.
+// ============================================================================
+var insightsData = null;
+var insightsSubtab = 'zendingen';
+var INSIGHTS_BUCKET_KLEUREN = {
+inEenKeer: '#2e8b57', bijBuren: '#6b5bd2', naPoging: '#f0821e', nietBezorgd: '#c62828', onderweg: '#ccc8ba'
+};
+var INSIGHTS_REDENEN = ['Product vergeten', 'Verkeerd product', 'Verkeerd aantal', 'Beschadigd product', 'Verkeerd etiket', 'Anders'];
+
+function switchInsightsSubtab(sub) {
+insightsSubtab = sub;
+['zendingen','inpakken','bezorging'].forEach(function(s) {
+var btn = document.getElementById('insights-sub-' + s);
+if (btn) btn.classList.toggle('active', s === sub);
+});
+renderInsightsBody();
+}
+
+function loadInsights() {
+var period = document.getElementById('insightsPeriodSelect').value || 'month';
+var body = document.getElementById('insightsBody');
+if (body) body.innerHTML = '<div class="insights-empty">Laden&hellip;</div>';
+fetch('/api/insights?period=' + encodeURIComponent(period)).then(function(r) {
+if (!r.ok) throw new Error('HTTP ' + r.status);
+return r.json();
+}).then(function(data) {
+insightsData = data;
+renderInsightsBody();
+}).catch(function(e) {
+console.error('loadInsights:', e.message);
+if (body) body.innerHTML = '<div class="insights-empty">Insights laden is niet gelukt. Probeer het opnieuw.</div>';
+});
+}
+
+function renderInsightsBody() {
+var body = document.getElementById('insightsBody');
+if (!body || !insightsData) return;
+if (insightsSubtab === 'zendingen') body.innerHTML = renderZendingenInsightsHtml(insightsData.zendingen);
+else if (insightsSubtab === 'inpakken') body.innerHTML = renderInpakkenInsightsHtml(insightsData.inpakken);
+else body.innerHTML = renderBezorgingInsightsHtml(insightsData.bezorging);
+if (insightsSubtab === 'inpakken') wireInsightsErrorForm();
+}
+
+function insightsCard(num, label, sub) {
+return '<div class="insights-card"><div class="insights-card-num">' + num + '</div><div class="insights-card-label">' + label + '</div>' + (sub ? '<div class="insights-card-sub">' + sub + '</div>' : '') + '</div>';
+}
+
+function formatInsightsDag(iso) {
+var d = new Date(iso + 'T00:00:00');
+if (isNaN(d.getTime())) return iso;
+return d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function renderZendingenInsightsHtml(z) {
+if (!z) return '<div class="insights-empty">Geen data.</div>';
+var html = '<div class="insights-cards-row">';
+html += insightsCard(z.totaal, 'Zendingen');
+html += insightsCard(z.inEenKeerPercentage + '%', 'In één keer bezorgd', z.inEenKeer + ' zendingen');
+html += insightsCard(z.bijBuren, 'Bij de buren');
+html += insightsCard(z.naPoging, 'Bezorgd na nieuwe poging');
+html += insightsCard(z.nietBezorgd, 'Niet bezorgd / aandacht nodig');
+html += insightsCard(z.onderweg, 'Nog onderweg');
+html += '</div>';
+html += '<div class="insights-panel"><div class="insights-panel-title">Per bezorgdag</div>';
+html += '<div class="insights-legend">' +
+'<span><span class="insights-dot" style="background:' + INSIGHTS_BUCKET_KLEUREN.inEenKeer + '"></span>In één keer bezorgd</span>' +
+'<span><span class="insights-dot" style="background:' + INSIGHTS_BUCKET_KLEUREN.bijBuren + '"></span>Bij de buren</span>' +
+'<span><span class="insights-dot" style="background:' + INSIGHTS_BUCKET_KLEUREN.naPoging + '"></span>Na nieuwe poging</span>' +
+'<span><span class="insights-dot" style="background:' + INSIGHTS_BUCKET_KLEUREN.nietBezorgd + '"></span>Niet bezorgd</span>' +
+'<span><span class="insights-dot" style="background:' + INSIGHTS_BUCKET_KLEUREN.onderweg + '"></span>Onderweg</span>' +
+'</div>';
+if (!z.perDag.length) {
+html += '<div class="insights-empty">Nog geen zendingen in deze periode.</div>';
+} else {
+z.perDag.forEach(function(dag) {
+html += '<div class="insights-daybar-row">';
+html += '<div class="insights-daybar-label">' + escapeHtml(formatInsightsDag(dag.datum)) + '<small>' + dag.totaal + ' zendingen</small></div>';
+html += '<div class="insights-daybar-track">';
+['inEenKeer','bijBuren','naPoging','nietBezorgd','onderweg'].forEach(function(b) {
+var pct = dag.totaal ? (dag[b] / dag.totaal * 100) : 0;
+if (pct > 0) html += '<div class="insights-daybar-seg" style="width:' + pct + '%;background:' + INSIGHTS_BUCKET_KLEUREN[b] + '"></div>';
+});
+html += '</div>';
+html += '<div class="insights-daybar-count">' + dag.inEenKeer + ' in 1x &middot; ' + dag.bijBuren + ' buren &middot; ' + dag.nietBezorgd + ' niet bezorgd</div>';
+html += '</div>';
+});
+}
+html += '</div>';
+return html;
+}
+
+function renderInpakkenInsightsHtml(i) {
+if (!i) return '<div class="insights-empty">Geen data.</div>';
+var html = '<div class="insights-cards-row">';
+html += insightsCard(i.totaalIngepakt, 'Ingepakt');
+html += insightsCard(i.totaalFouten, 'Inpakfouten');
+html += insightsCard(i.foutpercentage + '%', 'Foutpercentage');
+html += insightsCard(i.actiefVandaag, 'Inpakkers actief vandaag');
+html += '</div>';
+html += '<div class="insights-panel"><div class="insights-panel-title">Per inpakker</div>';
+if (!i.perInpakker.length) {
+html += '<div class="insights-empty">Nog niemand heeft in deze periode een label geprint.</div>';
+} else {
+html += '<table class="insights-table"><thead><tr><th>Naam</th><th>Ingepakt</th><th>Fouten</th><th>Foutpercentage</th><th>Min. per order</th></tr></thead><tbody>';
+i.perInpakker.forEach(function(p) {
+html += '<tr><td>' + escapeHtml(p.naam) + '</td><td>' + p.ingepakt + '</td><td>' + p.fouten + '</td><td>' + p.foutpercentage + '%</td><td>' + (p.minutenPerOrder != null ? p.minutenPerOrder + ' min' : '&ndash;') + '</td></tr>';
+});
+html += '</tbody></table>';
+}
+html += '</div>';
+html += '<div class="insights-panel"><div class="insights-panel-title">Inpakfout melden</div>';
+html += '<div class="insights-error-form">';
+html += '<div><label for="insightsErrBestelnr">Bestelnummer</label><input type="text" id="insightsErrBestelnr" placeholder="Bijv. 20400"></div>';
+html += '<div><label for="insightsErrReden">Wat ging er mis</label><select id="insightsErrReden">' + INSIGHTS_REDENEN.map(function(r) { return '<option>' + escapeHtml(r) + '</option>'; }).join('') + '</select></div>';
+html += '<div class="insights-field-full"><label for="insightsErrToelichting">Toelichting (mag leeg)</label><textarea id="insightsErrToelichting" placeholder="Bijv. kipfilet ontbrak"></textarea></div>';
+html += '<div class="insights-field-full"><button type="button" class="insights-error-submit-btn" id="insightsErrSubmitBtn">Fout melden</button><div id="insightsErrFeedback" class="insights-error-feedback"></div></div>';
+html += '</div>';
+html += '<div style="margin-top:4px;font-size:11.5px;color:#999">We zoeken zelf op wie de bestelling inpakte. De fout telt bij die inpakker.</div>';
+html += '</div>';
+return html;
+}
+
+function renderBezorgingInsightsHtml(b) {
+if (!b) return '<div class="insights-empty">Geen data.</div>';
+var html = '<div class="insights-cards-row">';
+html += insightsCard(b.totaal, 'Orders met bekende verzendkeuze');
+html += insightsCard(b.gemiddeldDagenVooruit != null ? b.gemiddeldDagenVooruit : '&ndash;', 'Dagen vooruit besteld (gem.)');
+html += '</div>';
+html += '<div class="insights-panel"><div class="insights-panel-title">Per verzendmethode</div>';
+if (!b.perCarrier.length) {
+html += '<div class="insights-empty">Nog geen data in deze periode.</div>';
+} else {
+html += '<table class="insights-table"><thead><tr><th>Verzendmethode</th><th>Aantal</th><th>Percentage</th></tr></thead><tbody>';
+b.perCarrier.forEach(function(c) {
+html += '<tr><td>' + escapeHtml(c.label) + '</td><td>' + c.aantal + '</td><td>' + c.percentage + '%</td></tr>';
+});
+html += '</tbody></table>';
+}
+html += '</div>';
+html += '<div class="insights-panel"><div class="insights-panel-title">Op welke dag gewenst</div>';
+var maxAantal = Math.max.apply(null, b.perWeekdag.map(function(d) { return d.aantal; }).concat([1]));
+b.perWeekdag.forEach(function(d) {
+var pct = maxAantal ? (d.aantal / maxAantal * 100) : 0;
+html += '<div class="insights-daybar-row">';
+html += '<div class="insights-daybar-label">' + d.dag + '</div>';
+html += '<div class="insights-daybar-track"><div class="insights-daybar-seg" style="width:' + pct + '%;background:#33401f"></div></div>';
+html += '<div class="insights-daybar-count">' + d.aantal + '</div>';
+html += '</div>';
+});
+html += '</div>';
+html += '<div style="font-size:11.5px;color:#999;margin-top:-8px">Deze cijfers worden vanaf nu opgebouwd (nog niet met terugwerkende kracht beschikbaar voor oudere orders).</div>';
+return html;
+}
+
+function wireInsightsErrorForm() {
+var btn = document.getElementById('insightsErrSubmitBtn');
+if (!btn) return;
+btn.onclick = function() {
+var bestelnr = (document.getElementById('insightsErrBestelnr').value || '').trim();
+var reden = document.getElementById('insightsErrReden').value;
+var toelichting = (document.getElementById('insightsErrToelichting').value || '').trim();
+var feedback = document.getElementById('insightsErrFeedback');
+feedback.className = 'insights-error-feedback';
+feedback.textContent = '';
+if (!bestelnr) { feedback.className = 'insights-error-feedback err'; feedback.textContent = 'Vul een bestelnummer in.'; return; }
+btn.disabled = true;
+fetch('/api/pack-errors', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ orderNumber: bestelnr, reden: reden, toelichting: toelichting })
+}).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); }).then(function(res) {
+btn.disabled = false;
+if (!res.ok) { feedback.className = 'insights-error-feedback err'; feedback.textContent = res.data.error || 'Melden is niet gelukt.'; return; }
+feedback.className = 'insights-error-feedback ok';
+feedback.textContent = 'Gemeld (inpakker: ' + res.data.inpakker + ').';
+document.getElementById('insightsErrBestelnr').value = '';
+document.getElementById('insightsErrToelichting').value = '';
+// Even wachten met het volledig herladen van het paneel (incl. bijgewerkte
+// foutpercentages/tabel) - anders verdwijnt de "Gemeld"-bevestiging
+// hierboven meteen weer omdat loadInsights() insightsBody's HTML vervangt
+// nog vóórdat de gebruiker 'm heeft kunnen lezen.
+setTimeout(loadInsights, 1400);
+}).catch(function(e) {
+btn.disabled = false;
+feedback.className = 'insights-error-feedback err';
+feedback.textContent = 'Melden is niet gelukt: ' + e.message;
+});
+};
 }
 
 // De app ververst zichzelf automatisch (zie de setInterval hieronder, op
