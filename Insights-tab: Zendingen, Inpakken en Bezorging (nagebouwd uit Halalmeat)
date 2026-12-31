@@ -98,6 +98,19 @@ const TRUNKRS_WAREHOUSE_SCAN_OR_LATER_CODES = [
 // hieronder, net als elke andere nog niet (definitief) bezorgde zending.
 const TRUNKRS_DELIVERED_CODES = ['SHIPMENT_DELIVERED', 'SHIPMENT_DELIVERED_TO_NEIGHBOR'];
 
+// Codes die we voor de Insights-tab ("Zendingen") als "definitief niet
+// (meer) bezorgd" tellen - dus NIET SHIPMENT_NOT_DELIVERED (zie hierboven,
+// dat kan nog een latere bezorgpoging krijgen), wel de EXCEPTION_*/RETURN_*-
+// codes en Trunkrs' eigen CANCELLED (te onderscheiden van onze eigen
+// trunkrsLabelsStore[key].cancelledAt, die juist uitgesloten wordt van de
+// Zendingen-telling - zie aggregateZendingenInsights).
+const TRUNKRS_PROBLEEM_CODES_PREFIXEN = ['EXCEPTION_', 'RETURN_'];
+function isTrunkrsProbleemCode(code) {
+  if (!code) return false;
+  if (code === 'CANCELLED') return true;
+  return TRUNKRS_PROBLEEM_CODES_PREFIXEN.some(function(p) { return code.indexOf(p) === 0; });
+}
+
 // --- Pack & Go: aparte PIN-beveiliging (wie heeft een label geprint?) ----
 // Op verzoek van Pieter (2026-08-29): geen volledige gebruikersaccounts,
 // alleen een lichte PIN-check specifiek voor het Pack & Go-scherm, zodat
@@ -630,6 +643,42 @@ let afgehaaldStore = loadAfgehaald();
   });
   if (gewijzigd) saveAfgehaald(afgehaaldStore);
 })();
+
+// --- Insights: inpakfouten -------------------------------------------------
+// Op verzoek van Pieter (1-1-2027, "Insights"-tab nabouwen uit de Halalmeat-
+// app): lijst van gemelde inpakfouten, nieuwste eerst. Net als in Halalmeat
+// wordt de inpakker NIET handmatig gekozen in het formulier - we zoeken zelf
+// op wie de bestelling inpakte (trunkrsLabelsStore[key].printedBy op het
+// moment van melden) en de fout telt bij die inpakker. Bewust een simpele
+// array (niet gekeyed op ordernummer): dezelfde order kan in theorie 2x een
+// andere fout hebben, en we willen nooit een eerdere melding overschrijven.
+const PACK_ERRORS_FILE = DATA_DIR + '/pack-errors.json';
+function loadPackErrors() {
+  try { return JSON.parse(fs.readFileSync(PACK_ERRORS_FILE, 'utf8')); } catch(e) { return []; }
+}
+function savePackErrors(data) {
+  try { fs.writeFileSync(PACK_ERRORS_FILE, JSON.stringify(data)); } catch(e) { console.error('savePackErrors error:', e.message); }
+}
+let packErrorsStore = loadPackErrors();
+
+// --- Insights: verzendkeuze-logboek ---------------------------------------
+// Op verzoek van Pieter (1-1-2027): voor de Insights-tab "Bezorging" (welke
+// verzendmethode/dag kiezen klanten) houden we - APPEND-ONLY, 1x per order,
+// nooit overschrijven - vast: de gedetecteerde vervoerder (zelfde regels als
+// resolveCarrierKeyServer hierboven), of het een afhaalorder is, de
+// (indien aanwezig) uit de verzendmethode-tekst geparste gewenste
+// bezorgdatum, en de Lightspeed-orderdatum (voor "dagen vooruit besteld").
+// Dit bestaat nog niet voor bestaande/oudere orders - de Insights-tab bouwt
+// deze historie dus vanaf nu op, net als elke nieuwe metriek die niet met
+// terugwerkende kracht te reconstrueren is uit reeds bestaande opslag.
+const VERZENDKEUZE_LOG_FILE = DATA_DIR + '/verzendkeuze-log.json';
+function loadVerzendkeuzeLog() {
+  try { return JSON.parse(fs.readFileSync(VERZENDKEUZE_LOG_FILE, 'utf8')); } catch(e) { return {}; }
+}
+function saveVerzendkeuzeLog(data) {
+  saveFileAsync(VERZENDKEUZE_LOG_FILE, data);
+}
+let verzendkeuzeLogStore = loadVerzendkeuzeLog();
 
 // Medewerkers (naam -> PIN) voor de Pack & Go PIN-check, beheerd via het
 // instellingenpaneel (rechter zijbalk) i.p.v. een Railway env var die elke
@@ -1317,10 +1366,32 @@ const orderStatus = orderStatusStore[bareOrderNumberKey(order.number)] || 'inkom
 const summary = await fetchOrderProductsSummary(order.id);
 const trunkrsLabel = trunkrsLabelsStore[bareOrderNumberKey(order.number)] || null;
 const hasOverride = !!orderOverridesStore[bareOrderNumberKey(order.number)];
+logVerzendkeuzeOnce(order, shippingMethod, isPickup);
 return { ...order, _klant: klant, _ordNummer: ordNummer, _shippingMethod: shippingMethod, _isPickup: isPickup, _printStatus: printStatus, _orderStatus: orderStatus, itemCount: summary.itemCount, quantityOrdered: summary.quantityOrdered, _trunkrsLabel: trunkrsLabel, _hasOverride: hasOverride };
 });
 if (orderProductsSummaryCacheDirty) { saveOrderProductsSummary(Object.fromEntries(orderProductsSummaryCache)); orderProductsSummaryCacheDirty = false; }
+if (verzendkeuzeLogDirty) { saveVerzendkeuzeLog(verzendkeuzeLogStore); verzendkeuzeLogDirty = false; }
 return enriched;
+}
+
+// Legt - precies 1x per order, nooit opnieuw overschreven - vast welke
+// verzendmethode/dag een klant koos, voor de Insights-tab "Bezorging" (zie
+// verzendkeuzeLogStore hierboven). Wordt bij elke enrichOrders()-aanroep
+// aangeroepen (dus ook voor orders die hier al honderden keren zijn langsgekomen)
+// - de bareOrderNumberKey-check zorgt dat dit per order maar 1x iets opslaat.
+var verzendkeuzeLogDirty = false;
+function logVerzendkeuzeOnce(order, shippingMethod, isPickup) {
+  const key = bareOrderNumberKey(order.number);
+  if (verzendkeuzeLogStore[key]) return;
+  const gewenst = parseGewensteLevering(shippingMethod, new Date());
+  verzendkeuzeLogStore[key] = {
+    carrier: resolveCarrierKeyServer(order, shippingMethod, isPickup),
+    isPickup: !!isPickup,
+    gewenstDatum: gewenst ? { y: gewenst.y, m: gewenst.m, d: gewenst.d, vanMin: gewenst.vanMin } : null,
+    orderCreatedAt: order.createdAt || null,
+    loggedAt: new Date().toISOString()
+  };
+  verzendkeuzeLogDirty = true;
 }
 
 // --- Trunkrs: houdbaar/frozen-bepaling -----------------------------------
@@ -3211,6 +3282,13 @@ const code = data && data.state && data.state.code;
 if (code && TRUNKRS_DELIVERED_CODES.indexOf(code) !== -1 && !entry.deliveredAt) {
 entry.deliveredAt = new Date().toISOString();
 }
+// Voor de Insights-tab "Zendingen": onthoudt (alleen vooruit, nooit meer
+// weg) of deze zending ooit op SHIPMENT_NOT_DELIVERED heeft gestaan - dat
+// onderscheidt "in 1x bezorgd" van "bezorgd na nieuwe poging" zodra hij
+// alsnog SHIPMENT_DELIVERED bereikt (zie aggregateZendingenInsights).
+if (code === 'SHIPMENT_NOT_DELIVERED') {
+entry.hadNotDeliveredAttempt = true;
+}
 // Automatische overgang "Gecreëerde labels" -> "Verzonden" zodra Trunkrs
 // de zending voor het eerst fysiek scant (binnenkomst/sortering op hun
 // warehouse) - op verzoek van Pieter (2026-08-29). Alleen vooruit, nooit
@@ -3243,6 +3321,234 @@ const current = (verzendCountStore[shippingMethod] || 0) + 1;
 verzendCountStore[shippingMethod] = current;
 saveVerzendCounts(verzendCountStore);
 res.json({ ok: true, count: current });
+});
+
+// ============================================================================
+// Insights-tab (op verzoek van Pieter, 1-1-2027, nagebouwd uit de Halalmeat-
+// beheer-app): Zendingen/Inpakken/Bezorging. Bewust NIET nagebouwd: Marge,
+// Marketing, Klantwaarde, Reviews - die vereisen databronnen die deze app
+// niet heeft (inkoopprijzen, advertentieplatforms, meerjarige klantdata,
+// Trustpilot/Google-koppeling), zie overleg met Pieter.
+// ============================================================================
+
+// Geeft het [startMs, endMs]-bereik voor "deze week" (vanaf afgelopen
+// maandag 00:00 Nederlandse tijd) of "deze maand" (vanaf de 1e 00:00),
+// tot nu. amsterdamMidnightUtcMs rekent Nederlandse middernacht correct om
+// naar een UTC-tijdstip, incl. zomer-/wintertijd (via amsterdamParts/Intl).
+function amsterdamMidnightUtcMs(y, m, d) {
+const guessUtc = Date.UTC(y, m - 1, d, 0, 0, 0);
+const parts = amsterdamParts(new Date(guessUtc));
+return guessUtc - parts.min * 60000;
+}
+function resolveInsightsPeriodRange(period) {
+const now = new Date();
+const nowParts = amsterdamParts(now);
+if (period === 'week') {
+const weekdayShort = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', weekday: 'short' }).format(now);
+const isoDow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[weekdayShort] || 1;
+const mondayMs = amsterdamMidnightUtcMs(nowParts.y, nowParts.m, nowParts.d) - (isoDow - 1) * 86400000;
+return { startMs: mondayMs, endMs: now.getTime(), label: 'Deze week' };
+}
+const firstOfMonthMs = amsterdamMidnightUtcMs(nowParts.y, nowParts.m, 1);
+return { startMs: firstOfMonthMs, endMs: now.getTime(), label: 'Deze maand' };
+}
+
+// --- Insights: "Zendingen" (bezorgprestatie, uit trunkrsLabelsStore) ------
+// Bezorgdag = de dag waarop het label is aangemaakt (createdAt). Omdat LJ
+// Verzending uitsluitend SAME_DAY/SAME_DAY_FOOD/SAME_DAY_FROZEN_FOOD-
+// zendingen aanmaakt (zie bepaalTrunkrsService), valt dit in de praktijk
+// vrijwel altijd samen met de daadwerkelijke bezorgdag - en is dit, anders
+// dan een nieuw apart datumveld, meteen bruikbaar voor alle al bestaande
+// labels, niet pas voor nieuwe.
+function aggregateZendingenInsights(startMs, endMs) {
+let totaal = 0, inEenKeer = 0, bijBuren = 0, naPoging = 0, nietBezorgd = 0, onderweg = 0;
+const perDag = {};
+Object.keys(trunkrsLabelsStore).forEach(function(key) {
+const e = trunkrsLabelsStore[key];
+if (!e || !e.trunkrsNr || e.cancelledAt || !e.createdAt) return;
+const t = new Date(e.createdAt).getTime();
+if (isNaN(t) || t < startMs || t > endMs) return;
+totaal++;
+const code = e.state && e.state.code;
+let bucket;
+if (code === 'SHIPMENT_DELIVERED_TO_NEIGHBOR') { bucket = 'bijBuren'; bijBuren++; }
+else if (code === 'SHIPMENT_DELIVERED') {
+if (e.hadNotDeliveredAttempt) { bucket = 'naPoging'; naPoging++; }
+else { bucket = 'inEenKeer'; inEenKeer++; }
+} else if (code === 'SHIPMENT_NOT_DELIVERED' || isTrunkrsProbleemCode(code)) { bucket = 'nietBezorgd'; nietBezorgd++; }
+else { bucket = 'onderweg'; onderweg++; }
+const dp = amsterdamParts(new Date(t));
+const dagKey = dp.y + '-' + String(dp.m).padStart(2, '0') + '-' + String(dp.d).padStart(2, '0');
+if (!perDag[dagKey]) perDag[dagKey] = { datum: dagKey, inEenKeer: 0, bijBuren: 0, naPoging: 0, nietBezorgd: 0, onderweg: 0, totaal: 0 };
+perDag[dagKey][bucket]++;
+perDag[dagKey].totaal++;
+});
+return {
+totaal: totaal,
+inEenKeer: inEenKeer,
+bijBuren: bijBuren,
+naPoging: naPoging,
+nietBezorgd: nietBezorgd,
+onderweg: onderweg,
+inEenKeerPercentage: totaal ? Math.round((inEenKeer / totaal) * 1000) / 10 : 0,
+perDag: Object.keys(perDag).sort().reverse().map(function(k) { return perDag[k]; })
+};
+}
+
+// --- Insights: "Inpakken" (pack-prestatie, uit trunkrsLabelsStore + pack-errors) ---
+// "Tijd per order" is een benadering (geen aparte start/eind-klokmeting
+// bestaat in Pack & Go/Scan & Go): het tijdsverschil tussen 2 opeenvolgende
+// printedAt-tijdstippen van dezelfde inpakker op dezelfde dag, met
+// tussenpozen > 20 minuten uitgesloten (dan is het een pauze, geen inpaktijd).
+const INSIGHTS_PACKTIJD_MAX_GAP_MS = 20 * 60 * 1000;
+function aggregateInpakkenInsights(startMs, endMs) {
+const perInpakker = {};
+const tijdenPerInpakkerPerDag = {};
+let totaalIngepakt = 0;
+Object.keys(trunkrsLabelsStore).forEach(function(key) {
+const e = trunkrsLabelsStore[key];
+if (!e || !e.printedBy || !e.printedAt) return;
+const t = new Date(e.printedAt).getTime();
+if (isNaN(t) || t < startMs || t > endMs) return;
+totaalIngepakt++;
+const naam = e.printedBy;
+if (!perInpakker[naam]) perInpakker[naam] = { ingepakt: 0, fouten: 0 };
+perInpakker[naam].ingepakt++;
+const dp = amsterdamParts(new Date(t));
+const dagKey = dp.y + '-' + String(dp.m).padStart(2, '0') + '-' + String(dp.d).padStart(2, '0');
+if (!tijdenPerInpakkerPerDag[naam]) tijdenPerInpakkerPerDag[naam] = {};
+if (!tijdenPerInpakkerPerDag[naam][dagKey]) tijdenPerInpakkerPerDag[naam][dagKey] = [];
+tijdenPerInpakkerPerDag[naam][dagKey].push(t);
+});
+let totaalFouten = 0;
+(packErrorsStore || []).forEach(function(f) {
+const t = f && f.createdAt ? new Date(f.createdAt).getTime() : NaN;
+if (isNaN(t) || t < startMs || t > endMs) return;
+totaalFouten++;
+const naam = f.inpakker || 'Onbekend';
+if (!perInpakker[naam]) perInpakker[naam] = { ingepakt: 0, fouten: 0 };
+perInpakker[naam].fouten++;
+});
+const nowParts = amsterdamParts(new Date());
+const vandaagKey = nowParts.y + '-' + String(nowParts.m).padStart(2, '0') + '-' + String(nowParts.d).padStart(2, '0');
+let actiefVandaag = 0;
+Object.keys(perInpakker).forEach(function(naam) {
+var dagen = tijdenPerInpakkerPerDag[naam] || {};
+if (dagen[vandaagKey] && dagen[vandaagKey].length) actiefVandaag++;
+var deltas = [];
+Object.keys(dagen).forEach(function(dagKey) {
+var tijden = dagen[dagKey].slice().sort(function(a, b) { return a - b; });
+for (var i = 1; i < tijden.length; i++) {
+var gap = tijden[i] - tijden[i - 1];
+if (gap > 0 && gap <= INSIGHTS_PACKTIJD_MAX_GAP_MS) deltas.push(gap);
+}
+});
+perInpakker[naam].minutenPerOrder = deltas.length ? Math.round((deltas.reduce(function(a, b) { return a + b; }, 0) / deltas.length / 60000) * 10) / 10 : null;
+});
+const perInpakkerArr = Object.keys(perInpakker).sort().map(function(naam) {
+var p = perInpakker[naam];
+return {
+naam: naam,
+ingepakt: p.ingepakt,
+fouten: p.fouten,
+foutpercentage: p.ingepakt ? Math.round((p.fouten / p.ingepakt) * 1000) / 10 : 0,
+minutenPerOrder: p.minutenPerOrder != null ? p.minutenPerOrder : null
+};
+});
+return {
+totaalIngepakt: totaalIngepakt,
+totaalFouten: totaalFouten,
+foutpercentage: totaalIngepakt ? Math.round((totaalFouten / totaalIngepakt) * 1000) / 10 : 0,
+actiefVandaag: actiefVandaag,
+perInpakker: perInpakkerArr
+};
+}
+
+// --- Insights: "Bezorging" (leverkeuze klant, uit verzendkeuze-log) ------
+// Bouwt pas historie op vanaf het moment dat deze PR live gaat (zie
+// verzendkeuzeLogStore hierboven) - bestaande orders van vóór die datum
+// staan hier nog niet in.
+const INSIGHTS_CARRIER_LABELS = { trunkrs: 'Trunkrs (avond)', chillbill: 'Chill-Bill (dag)', postnl: 'PostNL', afhalen: 'Afhalen bij LeJean', onbekend: 'Onbekend' };
+const INSIGHTS_WEEKDAG_NAMEN = ['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag', 'Zondag'];
+function aggregateBezorgingInsights(startMs, endMs) {
+const perCarrier = {};
+const perWeekdag = {};
+let totaal = 0, dagenVooruitSom = 0, dagenVooruitCount = 0;
+Object.keys(verzendkeuzeLogStore).forEach(function(key) {
+const e = verzendkeuzeLogStore[key];
+const t = e && e.loggedAt ? new Date(e.loggedAt).getTime() : NaN;
+if (!e || isNaN(t) || t < startMs || t > endMs) return;
+totaal++;
+const carrier = e.isPickup ? 'afhalen' : (e.carrier || 'onbekend');
+perCarrier[carrier] = (perCarrier[carrier] || 0) + 1;
+if (e.gewenstDatum) {
+const gdMs = Date.UTC(e.gewenstDatum.y, e.gewenstDatum.m - 1, e.gewenstDatum.d);
+const dow = new Date(gdMs).getUTCDay();
+const isoDow = dow === 0 ? 7 : dow;
+perWeekdag[isoDow] = (perWeekdag[isoDow] || 0) + 1;
+if (e.orderCreatedAt) {
+const orderMs = new Date(e.orderCreatedAt).getTime();
+const dagen = Math.round((gdMs - orderMs) / 86400000);
+if (!isNaN(dagen) && dagen >= 0) { dagenVooruitSom += dagen; dagenVooruitCount++; }
+}
+}
+});
+const perCarrierArr = Object.keys(perCarrier).map(function(c) {
+return { carrier: c, label: INSIGHTS_CARRIER_LABELS[c] || c, aantal: perCarrier[c], percentage: totaal ? Math.round((perCarrier[c] / totaal) * 1000) / 10 : 0 };
+}).sort(function(a, b) { return b.aantal - a.aantal; });
+const perWeekdagArr = [1, 2, 3, 4, 5, 6, 7].map(function(d) { return { dag: INSIGHTS_WEEKDAG_NAMEN[d - 1], aantal: perWeekdag[d] || 0 }; });
+return {
+totaal: totaal,
+perCarrier: perCarrierArr,
+perWeekdag: perWeekdagArr,
+gemiddeldDagenVooruit: dagenVooruitCount ? Math.round((dagenVooruitSom / dagenVooruitCount) * 10) / 10 : null
+};
+}
+
+app.get('/api/insights', (req, res) => {
+const period = req.query.period === 'week' ? 'week' : 'month';
+const range = resolveInsightsPeriodRange(period);
+res.json({
+period: period,
+periodLabel: range.label,
+zendingen: aggregateZendingenInsights(range.startMs, range.endMs),
+inpakken: aggregateInpakkenInsights(range.startMs, range.endMs),
+bezorging: aggregateBezorgingInsights(range.startMs, range.endMs)
+});
+});
+
+// Meldt een inpakfout (zie PACK_ERRORS_FILE hierboven). Net als in Halalmeat
+// wordt de inpakker automatisch opgezocht (niet handmatig gekozen) - we
+// zoeken op wie de bestelling als laatst heeft geprint/ingepakt. Is dat
+// onbekend (bv. een order van vóór dit label bestond), dan loggen we de fout
+// toch gewoon onder "Onbekend" i.p.v. de melding te weigeren.
+app.post('/api/pack-errors', (req, res) => {
+const { orderNumber, reden, toelichting } = req.body || {};
+if (!orderNumber) return res.status(400).json({ error: 'Bestelnummer is verplicht.' });
+if (!reden) return res.status(400).json({ error: "Kies wat er mis ging." });
+const key = bareOrderNumberKey(orderNumber);
+const label = trunkrsLabelsStore[key];
+const inpakker = (label && label.printedBy) || 'Onbekend';
+const ordNummer = String(orderNumber).toUpperCase().startsWith('ORD') ? String(orderNumber).toUpperCase() : 'ORD' + orderNumber;
+packErrorsStore.unshift({
+orderNumber: ordNummer,
+inpakker: inpakker,
+reden: String(reden),
+toelichting: toelichting ? String(toelichting).slice(0, 500) : '',
+createdAt: new Date().toISOString()
+});
+savePackErrors(packErrorsStore);
+res.json({ ok: true, inpakker: inpakker });
+});
+
+app.get('/api/pack-errors', (req, res) => {
+const period = req.query.period === 'week' ? 'week' : 'month';
+const range = resolveInsightsPeriodRange(period);
+const items = (packErrorsStore || []).filter(function(f) {
+const t = f && f.createdAt ? new Date(f.createdAt).getTime() : NaN;
+return !isNaN(t) && t >= range.startMs && t <= range.endMs;
+});
+res.json({ items: items });
 });
 
 app.listen(PORT, () => console.log('LJ Verzending running on port ' + PORT));
