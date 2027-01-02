@@ -3808,7 +3808,24 @@ console.error('refresh-statuses: status ophalen mislukt voor ' + key + ':', e.re
 });
 saveTrunkrsLabels(trunkrsLabelsStore);
 if (orderStatusChanged) { saveOrderStatus(orderStatusStore); saveVerzondenAt(verzondenAtStore); }
-res.json({ labels: trunkrsLabelsStore, orderStatus: orderStatusStore });
+// Let op (fix 2-1-2027, gemeld door Pieter: "verversen duurt lang"): hier
+// gingen voorheen trunkrsLabelsStore/orderStatusStore in hun GEHEEL mee
+// terug - dus ook elk label dat ooit is aangemaakt, niet alleen de `keys`
+// die deze aanroep daadwerkelijk bij Trunkrs heeft opgevraagd. Die twee
+// stores groeien voor altijd door (nooit opgeschoond), dus dat antwoord
+// werd met de tijd steeds groter en trager, terwijl de client
+// (refreshTrunkrsStatuses in index.html) toch alleen naar labels[key]/
+// orderStatus[key] voor de huidige allOrders kijkt. Labels die hierboven
+// waren overgeslagen (te oud, of allang bezorgd en force=false) hadden
+// toch al geen nieuwe data - hun al bekende _trunkrsLabel komt sowieso
+// apart, via de gewone /api/orders-fetch-cyclus, opnieuw binnen.
+const labelsSubset = {};
+const statusSubset = {};
+keys.forEach(function(k) {
+labelsSubset[k] = trunkrsLabelsStore[k];
+if (Object.prototype.hasOwnProperty.call(orderStatusStore, k)) statusSubset[k] = orderStatusStore[k];
+});
+res.json({ labels: labelsSubset, orderStatus: statusSubset });
 } catch (e) {
 res.status(500).json({ error: 'Statussen ophalen mislukt: ' + e.message });
 }
