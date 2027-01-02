@@ -3422,9 +3422,24 @@ updatePackGoGateVisibility();
 // 5-cijferige lezing (articleCode) ook de eerste 4 cijfers ervan terug
 // (articleCodeAlt) zodat de aanroeper tegen de bekende artikelcodes van de
 // order kan matchen - zie handleScanGoItemScan hieronder.
+// Let op (2-1-2027, gemeld door Pieter n.a.v. niet-herkende eendenbout-
+// barcodes): alleen de 13-cijfers+controlecijfer-check hierboven is niet
+// genoeg om vast te stellen dat een scan van onze eigen weegschalen komt -
+// praktisch elke correct gedrukte barcode (ook van een leverancier/producent
+// zelf, zoals de Franse GS1 "restricted circulation"-barcodes die met
+// "2x.." beginnen) heeft een geldig EAN-13-controlecijfer, simpelweg omdat
+// dat een vaste rekenregel over de andere 12 cijfers is - dat zegt niets
+// over wie de barcode heeft uitgegeven. Zonder prefix-check werd zo'n
+// externe barcode hier dus ten onrechte als eigen DIGI/WinDigi-formaat
+// gelezen (onzinnige artikelcode/"gewicht") i.p.v. dat handleScanGoItemScan
+// 'm via scanGoLeverancierBarcodeMap kon herkennen. Daarom nu ook de prefix
+// (cijfer 1-2) controleren tegen de daadwerkelijk bij Pieter bekende
+// WinDigi-prefixen.
 function parseLejeanBarcode(raw) {
 var code = String(raw || '').trim();
 if (!/^[0-9]{13}$/.test(code)) return null;
+var prefix = code.slice(0, 2);
+if (prefix !== '87' && prefix !== '25') return null;
 var digits = code.split('').map(Number);
 var sum = 0;
 for (var i = 0; i < 12; i++) sum += digits[i] * (i % 2 === 0 ? 1 : 3);
@@ -3907,8 +3922,8 @@ if (!scanGoCurrent) return;
 // handmatig vastgelegde koppeling is altijd betrouwbaarder dan die
 // heuristische herkenning, dus die krijgt voorrang. Geen gewicht bekend bij
 // zo'n match, alleen de artikelcode.
-var leverancierArtikel = scanGoLeverancierBarcodeMap[String(rawValue || '').trim()];
-var decoded = leverancierArtikel ? { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue } : parseLejeanBarcode(rawValue);
+var leverancierArtikel = findScanGoLeverancierArtikel(String(rawValue || '').trim());
+var decoded = leverancierArtikel != null ? { articleCode: leverancierArtikel, weightGrams: null, raw: rawValue } : parseLejeanBarcode(rawValue);
 if (!decoded) {
 showScanGoErrorToast('Onbekende of onleesbare barcode: "' + rawValue + '".');
 return;
@@ -4077,10 +4092,32 @@ if (scanGoCurrent) renderScanGoOrder();
 // opgeslagen (data/leverancier-barcodes.json via server.js), zelfde opzet als
 // de Pack & Go-medewerkers hieronder. scanGoLeverancierBarcodeMap is de
 // platte lookup-tabel (barcode -> artikelcode) die handleScanGoItemScan
-// hieronder gebruikt als parseLejeanBarcode() (ons eigen DIGI-formaat) de
-// gescande code niet herkent.
+// hierboven gebruikt - VOOR parseLejeanBarcode() (ons eigen DIGI-formaat)
+// geprobeerd wordt, niet erna (zie de toelichting bij handleScanGoItemScan).
 var leverancierBarcodesCache = [];
 var scanGoLeverancierBarcodeMap = {};
+
+// Zoekt een leveranciersbarcode-koppeling op: eerst een exacte match (het
+// bestaande gedrag), en anders een voorvoegsel-match - nodig voor gewicht/
+// prijs-variabele leveranciersbarcodes (2-1-2027, gemeld door Pieter n.a.v.
+// niet-herkende eendenbout-barcodes: elke zak heeft een andere volledige
+// 13-cijferige code omdat de leverancier het gewicht/de prijs in de laatste
+// cijfers codeert, met als gemeenschappelijke, onveranderlijke kern alleen
+// het voorvoegsel, bv. "2863611" voor eendenbout). Met 1 koppeling op dat
+// voorvoegsel i.p.v. de volledige code worden dan alle zakken van dat
+// product herkend. Bij meerdere overlappende voorvoegsels wint de langste
+// (specifiekste) - zelfde aanpak als findLeverancierBarcodeMatch() in
+// server.js (daar nodig voor Artikelscan).
+function findScanGoLeverancierArtikel(code) {
+if (Object.prototype.hasOwnProperty.call(scanGoLeverancierBarcodeMap, code)) return scanGoLeverancierBarcodeMap[code];
+var langsteMatch = null;
+Object.keys(scanGoLeverancierBarcodeMap).forEach(function(key) {
+if (key.length < code.length && code.indexOf(key) === 0) {
+if (!langsteMatch || key.length > langsteMatch.length) langsteMatch = key;
+}
+});
+return langsteMatch != null ? scanGoLeverancierBarcodeMap[langsteMatch] : null;
+}
 
 function loadLeverancierBarcodes() {
 var box = document.getElementById('leverancierBarcodeList');
