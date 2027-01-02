@@ -638,12 +638,23 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <option value="3">Afgelopen 3 dagen</option>
 <option value="7">Afgelopen 7 dagen</option>
 <option value="14" selected>Afgelopen 14 dagen</option>
+<option value="specifiek">Specifieke datum</option>
 <option value="aangepast">Aangepaste periode</option>
 </select>
 <div class="date-range-custom" id="labelDateCustomBox">
 <input type="date" id="labelDateFromInput" onchange="setLabelDateFrom(this.value)">
 <span>t/m</span>
 <input type="date" id="labelDateToInput" onchange="setLabelDateTo(this.value)">
+</div>
+<!-- Op verzoek van Pieter (2-1-2027): "Aangepaste periode" hierboven kon
+strikt genomen ook al 1 specifieke dag tonen (van- en t/m-datum gelijk
+zetten), maar dat was omslachtig voor iets dat vaak voorkomt: "laat me
+alleen de orders van leverdatum 05-01-2027 zien" (of datum label
+02-01-2027, afhankelijk van de keuze hiernaast bij "Op welke datum..."/
+labelDateFieldSelect). Daarom een losse, snellere optie met 1 datumveld
+i.p.v. 2. -->
+<div class="date-range-custom" id="labelDateSpecificBox">
+<input type="date" id="labelDateSpecificInput" onchange="setLabelDateSpecific(this.value)">
 </div>
 <input type="text" class="label-search-input" id="labelSearchInput" placeholder="Zoek naar zendingen (order, klant, tracking)&hellip;" oninput="applyLabelSearch(this.value)">
 <span class="filter-count" id="labelFilterCount"></span>
@@ -1123,6 +1134,7 @@ var labelDateField = 'label';
 var labelDateRange = '14';
 var labelDateFrom = '';
 var labelDateTo = '';
+var labelDateSpecific = '';
 var verzondenSearchQuery = '';
 var verzondenStatusFilter = '';
 var verzondenSortMode = 'datum_desc';
@@ -4725,13 +4737,21 @@ naam: function(a,b){ return String(a._klant||'').localeCompare(String(b._klant||
 // Gedeeld datumbereik-filter voor "Gecreëerde labels" en "Verzonden" - zelfde
 // opties als Sendcloud: Vandaag, Afgelopen 3/7/14 dagen, Aangepaste periode.
 // "Vandaag" = kalenderdag (vanaf 00:00), niet de laatste 24 rollende uren.
-function dateRangeMatches(timestampMs, rangeValue, fromStr, toStr) {
+function dateRangeMatches(timestampMs, rangeValue, fromStr, toStr, specificStr) {
 if (!rangeValue) return true;
 if (rangeValue === 'aangepast') {
 if (!fromStr && !toStr) return true;
 var from = fromStr ? new Date(fromStr + 'T00:00:00').getTime() : -Infinity;
 var to = toStr ? new Date(toStr + 'T23:59:59').getTime() : Infinity;
 return timestampMs >= from && timestampMs <= to;
+}
+// "Specifieke datum" (2-1-2027, op verzoek van Pieter): precies 1 kalenderdag,
+// i.p.v. "Aangepaste periode" met van=t/m dezelfde datum moeten invullen.
+if (rangeValue === 'specifiek') {
+if (!specificStr) return true;
+var dayStart = new Date(specificStr + 'T00:00:00').getTime();
+var dayEnd = new Date(specificStr + 'T23:59:59').getTime();
+return timestampMs >= dayStart && timestampMs <= dayEnd;
 }
 var days = parseInt(rangeValue, 10);
 if (isNaN(days)) return true;
@@ -4792,7 +4812,7 @@ return tl && tl.createdAt ? new Date(tl.createdAt).getTime() : 0;
 
 function getLabelFilteredOrders() {
 var list = allOrders.filter(function(o){ return (o._orderStatus || 'inkomend') === 'label'; });
-list = list.filter(function(o){ var t = getOrderDateFieldTimestamp(o, labelDateField); return dateRangeMatches(t, labelDateRange, labelDateFrom, labelDateTo); });
+list = list.filter(function(o){ var t = getOrderDateFieldTimestamp(o, labelDateField); return dateRangeMatches(t, labelDateRange, labelDateFrom, labelDateTo, labelDateSpecific); });
 if (labelSearchQuery) {
 var q = labelSearchQuery.toLowerCase();
 list = list.filter(function(o){
@@ -4811,10 +4831,13 @@ function setLabelDateRange(value) {
 labelDateRange = value;
 var box = document.getElementById('labelDateCustomBox');
 if (box) box.classList.toggle('open', value === 'aangepast');
+var specificBox = document.getElementById('labelDateSpecificBox');
+if (specificBox) specificBox.classList.toggle('open', value === 'specifiek');
 refreshLabelView();
 }
 function setLabelDateFrom(value) { labelDateFrom = value || ''; refreshLabelView(); }
 function setLabelDateTo(value) { labelDateTo = value || ''; refreshLabelView(); }
+function setLabelDateSpecific(value) { labelDateSpecific = value || ''; refreshLabelView(); }
 
 function refreshLabelView() {
 var filtered = getLabelFilteredOrders();
