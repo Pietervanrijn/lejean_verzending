@@ -4927,7 +4927,6 @@ var ordNummerRaw = String(o._ordNummer || o.number);
 var ordNummer = escapeHtml(ordNummerRaw);
 var klant = escapeHtml(o._klant || [o.firstname, o.middlename, o.lastname].filter(Boolean).join(' ') || o.email || 'Onbekend');
 var email = o.email ? escapeHtml(o.email) : '';
-var serviceLabel = tl.service === 'SAME_DAY' ? 'Trunkrs Same Day Delivery' : (tl.service === 'SAME_DAY_FROZEN_FOOD' ? 'Trunkrs Same Day Frozen' : (o._shippingMethod || '-'));
 var countryCode = ((o.addressShippingCountry && (o.addressShippingCountry.code || o.addressShippingCountry.code3)) || '').toUpperCase();
 var countryTitle = escapeHtml((o.addressShippingCountry && o.addressShippingCountry.title) || countryCode || '-');
 var flag = getFlagEmoji(countryCode);
@@ -4936,22 +4935,29 @@ var postcode = o.addressShippingZipcode || o.addressBillingZipcode || '';
 var trackUrl = trunkrsTrackingUrl(tl.trunkrsNr, postcode);
 var trackHtml = tl.trunkrsNr ? (trackUrl ? '<a class="tracking-link" href="' + trackUrl + '" target="_blank" rel="noopener">' + escapeHtml(tl.trunkrsNr) + '</a>' : escapeHtml(tl.trunkrsNr)) : '-';
 var datumLabel = escapeHtml(formatLabelDateTime(tl.createdAt));
+// Leverdatum-kolom en vervoerder-chip-zonder-subtekst hier gelijkgetrokken
+// met "Gecreëerde labels" (renderLabelOrders hieronder) - op verzoek van
+// Pieter (2-1-2027): daar stond dit al zo (zie getOrderLeverDatum en de
+// chipOnly-toelichting bij shipMethodBadgeHtml hierboven).
+var leverDatumObj = getOrderLeverDatum(o);
+var leverDatum = leverDatumObj ? escapeHtml(leverDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
 var idSafe = escapeHtml(o.id);
 return '<tr>' +
 '<td><input type="checkbox" class="order-checkbox" data-id="' + idSafe + '" data-num="' + ordNummer + '" onchange="updateSelection()"></td>' +
 '<td><span class="zending-status-badge ' + zst.cls + '">' + (zst.icon ? ZST_GEPRINT_ICON : '') + escapeHtml(zst.label) + '</span></td>' +
 '<td><a class="order-num-link" href="#" onclick="openLightspeedOrder(\'' + idSafe + '\');return false;" title="Openen in Lightspeed">' + ordNummer + '</a></td>' +
 '<td><div class="klant-naam">' + (flag || '') + klant + '</div>' + (email ? '<div class="klant-email">' + email + '</div>' : '') + '</td>' +
-'<td>' + shipMethodBadgeHtml(o, serviceLabel) + '</td>' +
+'<td><div class="ship-method-wrap">' + shipMethodBadgeHtml(o, null, true) + '</div></td>' +
 '<td><div class="klant-adres">' + (flag || '') + countryTitle + '</div></td>' +
 '<td>' + trackHtml + '</td>' +
 '<td>' + datumLabel + '</td>' +
+'<td>' + leverDatum + '</td>' +
 '<td><button type="button" class="eye-btn" title="Labeldetails bekijken" onclick="openLabelDetail(\'' + ordNummer + '\')">&#128065;</button></td>' +
 '</tr>';
 }).join('');
 c.innerHTML = '<div class="orders-table-wrap"><table class="orders-table"><thead><tr>' +
 '<th><input type="checkbox" id="selectAllCheckbox" class="select-all-checkbox" onchange="toggleSelectAll(this)" title="Alles selecteren"></th>' +
-'<th>STATUS</th><th>ORDERNUMMER</th><th>NAAM</th><th>VERZENDMETHODE</th><th>LAND</th><th>TRACKING NUMMER</th><th>DATUM LABEL</th><th></th>' +
+'<th>STATUS</th><th>ORDERNUMMER</th><th>NAAM</th><th>VERZENDMETHODE</th><th>LAND</th><th>TRACKING NUMMER</th><th>DATUM LABEL</th><th>LEVERDATUM</th><th></th>' +
 '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
@@ -5630,6 +5636,16 @@ var AUTO_REFRESH_MS = 60000;
 setInterval(function() {
 if (document.querySelector('.modal-overlay.open')) return;
 loadOrders();
+// Trunkrs-statussen op "Gecreëerde labels"/"Verzonden" ververste voorheen
+// alleen bij het openen van dat tabblad zelf (zie switchTab) of via de
+// handmatige "Statussen verversen"-knop - bleef iemand er langer op staan
+// (zonder weg en terug te wisselen), dan liep de getoonde status dus stil
+// achter (gemeld door Pieter, 2-1-2027: "status uit trunkrs api... niet
+// altijd actueel"). Nu gebeurt dat, net als loadOrders() hierboven, ook
+// automatisch elke AUTO_REFRESH_MS zolang je op een van die tabbladen
+// staat (force=false: normale afkapgrenzen blijven gelden, zie
+// refreshTrunkrsStatuses hierboven).
+if (currentTab === 'label' || currentTab === 'verzonden') refreshTrunkrsStatuses();
 }, AUTO_REFRESH_MS);
 </script>
 </body>
