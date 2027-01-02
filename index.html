@@ -4728,7 +4728,17 @@ var days = parseInt(rangeValue, 10);
 if (isNaN(days)) return true;
 var startOfToday = new Date(); startOfToday.setHours(0,0,0,0);
 var cutoff = startOfToday.getTime() - (days - 1) * 86400000;
-return timestampMs >= cutoff;
+// Bovengrens (eind van vandaag) toegevoegd op verzoek van Pieter (2-1-2027):
+// zolang dit filter alleen op de labelaanmaakdatum toepaste (altijd
+// vandaag/verleden, een label kan niet "in de toekomst" zijn aangemaakt) kon
+// deze ontbreken - "afgelopen N dagen" kon toen niet per ongeluk ook iets
+// tonen dat nog moet gebeuren. Sinds je dit filter ook op de leverdatum kunt
+// toepassen (zie labelDateField/setLabelDateField, optie "Op leverdatum
+// (Trunkrs)") ligt dat anders: een leverdatum kan net zo goed een paar dagen
+// in de toekomst liggen (nog te bezorgen), en zonder bovengrens werden die
+// dan ten onrechte meegeteld bij "Afgelopen 14 dagen" e.d.
+var endOfToday = new Date(); endOfToday.setHours(23,59,59,999);
+return timestampMs >= cutoff && timestampMs <= endOfToday.getTime();
 }
 
 // Haalt de leverdatum (bezorgdatum) van een order op als Date, of null als
