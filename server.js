@@ -3375,9 +3375,25 @@ return 'as_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(
 // cijfers 3-7 = artikelcode, cijfers 9-12 = gewicht in grammen, laatste
 // cijfer = standaard EAN-13-controlecijfer). Hier server-side nodig omdat
 // matchen (en de Lightspeed-aanroepen) server-side gebeurt.
+// Let op (2-1-2027, gemeld door Pieter n.a.v. niet-herkende eendenbout-
+// barcodes): alleen de 13-cijfers+controlecijfer-check is NIET genoeg om
+// vast te stellen dat een scan van onze eigen weegschalen komt - praktisch
+// elke correct gedrukte barcode (ook van een leverancier/producent zelf,
+// zoals de Franse GS1 "restricted circulation"-barcodes die met "2x.."
+// beginnen, zie leverancierBarcodesStore hieronder) heeft een geldig EAN-13-
+// controlecijfer, simpelweg omdat dat controlecijfer een vaste rekenregel
+// over de andere 12 cijfers is - dat zegt niets over wie de barcode heeft
+// uitgegeven. Zonder prefix-check werd zo'n externe barcode hier dus ten
+// onrechte als eigen DIGI/WinDigi-formaat gelezen (onzinnige artikelcode uit
+// cijfer 3-7, "gewicht" uit cijfer 9-12) i.p.v. dat de aanroeper de kans
+// kreeg 'm via leverancierBarcodesStore te herkennen. Daarom nu ook de
+// prefix (cijfer 1-2) controleren tegen de daadwerkelijk bij Pieter bekende
+// WinDigi-prefixen.
 function parseLejeanBarcodeServer(raw) {
 const code = String(raw || '').trim();
 if (!/^[0-9]{13}$/.test(code)) return null;
+const prefix = code.slice(0, 2);
+if (prefix !== '87' && prefix !== '25') return null;
 const digits = code.split('').map(Number);
 let sum = 0;
 for (let i = 0; i < 12; i++) sum += digits[i] * (i % 2 === 0 ? 1 : 3);
@@ -3391,15 +3407,39 @@ weightGrams: parseInt(code.slice(8, 12), 10)
 };
 }
 
+// Zoekt een leveranciersbarcode-koppeling op: eerst een exacte match (het
+// bestaande gedrag - ongewijzigd voor de 14 al bestaande koppelingen), en
+// anders een voorvoegsel-match. Dat laatste is nodig voor gewicht/prijs-
+// variabele leveranciersbarcodes (zoals hierboven bij parseLejeanBarcodeServer
+// toegelicht): de leverancier codeert een wisselend gewicht/prijs in de
+// laatste cijfers, dus elke nieuw gescande zak van hetzelfde product heeft
+// een andere volledige 13-cijferige code, met als gemeenschappelijke,
+// onveranderlijke kern alleen het voorvoegsel (bv. "2863611" voor
+// eendenbout - geverifieerd tegen meerdere fysieke zakken op 2-1-2027). Met
+// 1 koppeling op dat voorvoegsel (i.p.v. de volledige, exacte code) in
+// leverancierBarcodesStore worden dan alle zakken van dat product herkend.
+// Bij meerdere overlappende voorvoegsels wint de langste (specifiekste).
+function findLeverancierBarcodeMatch(code) {
+if (Object.prototype.hasOwnProperty.call(leverancierBarcodesStore, code)) return leverancierBarcodesStore[code];
+let langsteMatch = null;
+Object.keys(leverancierBarcodesStore).forEach(function(key) {
+if (key.length < code.length && code.indexOf(key) === 0) {
+if (!langsteMatch || key.length > langsteMatch.length) langsteMatch = key;
+}
+});
+return langsteMatch != null ? leverancierBarcodesStore[langsteMatch] : null;
+}
+
 // Matcht één scan tegen een bekend artikel: eerst ons eigen etiketformaat,
-// anders een leveranciersbarcode (leverancierBarcodesStore) - dezelfde
-// volgorde als Scan & Go al hanteert bij het scannen van orderregels.
+// anders een leveranciersbarcode (leverancierBarcodesStore, exact of op
+// voorvoegsel - zie findLeverancierBarcodeMatch hierboven).
 function matchArtikelscanBarcode(raw) {
-const eigen = parseLejeanBarcodeServer(raw);
+const code = String(raw || '').trim();
+const eigen = parseLejeanBarcodeServer(code);
 if (eigen) {
 return { matchType: 'eigen', articleCode: eigen.articleCode, articleCodeAlt: eigen.articleCodeAlt, weightGrams: eigen.weightGrams };
 }
-const gekoppeld = leverancierBarcodesStore[String(raw).trim()];
+const gekoppeld = findLeverancierBarcodeMatch(code);
 if (gekoppeld && gekoppeld.articleCode) {
 return { matchType: 'leverancier', articleCode: parseInt(gekoppeld.articleCode, 10), weightGrams: null };
 }
