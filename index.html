@@ -702,7 +702,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <span class="packgo-topbar-divider"></span>
 <span id="packGoStationBadge" class="packgo-station-badge" style="display:none"></span>
 </div>
-<div class="packgo-session-bar">Ingelogd als <b id="packGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout()">Wisselen</button></div>
+<div class="packgo-session-bar">Ingelogd als&nbsp;<b id="packGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout()">Wisselen</button></div>
 </div>
 <div id="packGoStationHint" class="packgo-station-hint" style="display:none"></div>
 <div class="packgo-scan-box">
@@ -750,7 +750,7 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <span class="packgo-topbar-divider"></span>
 <button type="button" class="packgo-info-link" onclick="openScanGoInfoModal()">(Hoe werkt dit?)</button>
 </div>
-<div class="packgo-session-bar">Ingelogd als <b id="scanGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout(); updateScanGoGateVisibility();">Wisselen</button></div>
+<div class="packgo-session-bar">Ingelogd als&nbsp;<b id="scanGoSessionNaam"></b><button type="button" class="packgo-switch-link" onclick="packGoLogout(); updateScanGoGateVisibility();">Wisselen</button></div>
 </div>
 <!-- "Thuisscherm"-overzicht op verzoek van Pieter (30-12-2026, naar
      voorbeeld van Sendcloud's "Inpakken"-scherm, zie screenshot): toont
@@ -1141,6 +1141,13 @@ var TAB_LABELS = { inkomend: 'Orders klaar voor verzending', label: 'Labels aang
 
 function switchTab(tab) {
 currentTab = tab;
+// Onthoudt het laatst bekeken tabblad (op verzoek van Pieter, 2-1-2027), zodat
+// een handmatige paginaverversing (F5/herladen) niet terugspringt naar
+// "Inkomende orders" maar op hetzelfde tabblad blijft staan - zie het herstel
+// hiervan in applyRoleUI() hieronder (alleen voor de admin-rol; de
+// inpakker-rol heeft al z'n eigen vaste bestemming, zie switchTab('packgo')
+// in applyRoleUI()).
+try { localStorage.setItem('ljLaatsteTab', tab); } catch(e) {}
 ['inkomend','label','verzonden','geannuleerd','afgehaald','packgo','scango','artikelscan','insights'].forEach(function(t) {
 var btn = document.getElementById('tab-' + t);
 if (btn) btn.classList.toggle('active', t === tab);
@@ -3304,6 +3311,15 @@ if (gear) gear.style.display = 'none';
 // gates binnen Pack & Go/Scan & Go zijn dan overbodig en worden overgeslagen.
 if (CURRENT_SESSION.naam) setPackGoNaam(CURRENT_SESSION.naam);
 switchTab('packgo');
+} else {
+// Zie toelichting bij "localStorage.setItem('ljLaatsteTab', ...)" in
+// switchTab() hierboven - herstelt bij een handmatige paginaverversing het
+// tabblad waar admin voor het verversen op stond, i.p.v. altijd terug naar
+// "Inkomende orders" te springen.
+var laatsteTab = null;
+try { laatsteTab = localStorage.getItem('ljLaatsteTab'); } catch(e) {}
+var geldigeTabs = ['inkomend', 'label', 'verzonden', 'geannuleerd', 'afgehaald', 'packgo', 'scango', 'artikelscan', 'insights'];
+if (laatsteTab && geldigeTabs.indexOf(laatsteTab) !== -1) switchTab(laatsteTab);
 }
 }
 
