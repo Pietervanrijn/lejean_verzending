@@ -624,12 +624,13 @@ blijft in plaats van meteen 2 volledige lijsten onder elkaar te tonen
 <select class="filter-select" id="labelSortSelect" onchange="setLabelSort(this.value)">
 <option value="datum_desc">Aanmaakdatum label (nieuwste eerst)</option>
 <option value="datum_asc">Aanmaakdatum label (oudste eerst)</option>
+<option value="levering_asc">Leverdatum (vroegst eerst)</option>
+<option value="levering_desc">Leverdatum (laatst eerst)</option>
 <option value="order">Ordernummer</option>
 <option value="naam">Klantnaam</option>
 </select>
 <select class="filter-select" id="labelDateFieldSelect" onchange="setLabelDateField(this.value)" title="Op welke datum het periodefilter hiernaast toepast">
 <option value="label" selected>Op aanmaakdatum label (lokaal)</option>
-<option value="aanmaak">Op aanmaakdatum label (Trunkrs)</option>
 <option value="levering">Op leverdatum (Trunkrs)</option>
 </select>
 <select class="filter-select" id="labelDateSelect" onchange="setLabelDateRange(this.value)">
@@ -4709,6 +4710,14 @@ return allOrders.find(function(o){ return String(o._ordNummer) === String(ordNum
 var LABEL_SORT_COMPARATORS = {
 datum_desc: function(a,b){ return new Date((b._trunkrsLabel && b._trunkrsLabel.createdAt) || 0) - new Date((a._trunkrsLabel && a._trunkrsLabel.createdAt) || 0); },
 datum_asc: function(a,b){ return new Date((a._trunkrsLabel && a._trunkrsLabel.createdAt) || 0) - new Date((b._trunkrsLabel && b._trunkrsLabel.createdAt) || 0); },
+// Sorteren op leverdatum (2-1-2027, gemeld door Pieter): filteren op "Op
+// leverdatum (Trunkrs)" toonde de juiste orders, maar de sortering zelf
+// bleef altijd op aanmaakdatum label staan - waardoor orders met bv.
+// leverdatum 05-01-2027 niet bij elkaar stonden. getOrderLeverDatum() geeft
+// dezelfde leverdatum terug die ook het filter en de LEVERDATUM-kolom
+// gebruiken (zie hieronder).
+levering_asc: function(a,b){ var da = getOrderLeverDatum(a), db = getOrderLeverDatum(b); return (da ? da.getTime() : 0) - (db ? db.getTime() : 0); },
+levering_desc: function(a,b){ var da = getOrderLeverDatum(a), db = getOrderLeverDatum(b); return (db ? db.getTime() : 0) - (da ? da.getTime() : 0); },
 order: function(a,b){ return String(a._ordNummer||'').localeCompare(String(b._ordNummer||'')); },
 naam: function(a,b){ return String(a._klant||'').localeCompare(String(b._klant||'')); }
 };
@@ -4765,37 +4774,17 @@ if (!isNaN(viaTrunkrs.getTime())) return viaTrunkrs;
 return parseDateFromMethod(o._shippingMethod || '', o.createdAt ? new Date(o.createdAt) : new Date());
 }
 
-// Haalt de aanmaakdatum van het verzendlabel zelf op als Date, of null. Op
-// verzoek van Pieter (30-12-2026) uit de Trunkrs-API i.p.v. onze eigen
-// serverklok: tl.state.timestamp is het tijdstip dat Trunkrs zelf bij de
-// (laatst bekende) status van de zending vermeldt - direct na aanmaken is
-// dat het moment waarop Trunkrs de zending heeft verwerkt (state.code
-// DATA_PROCESSED e.d.), dus feitelijk de "echte" aanmaakdatum van het label
-// volgens de vervoerder zelf. tl.createdAt (ons eigen tijdstip van vlak
-// vóór de aanroep naar Trunkrs) blijft de terugval voor het zeldzame geval
-// dat Trunkrs geen state/timestamp teruggeeft.
-function getLabelAanmaakDatumTrunkrs(o) {
-var tl = o._trunkrsLabel;
-if (!tl) return null;
-var tsIso = tl.state && tl.state.timestamp;
-if (tsIso) {
-var viaTrunkrs = new Date(tsIso);
-if (!isNaN(viaTrunkrs.getTime())) return viaTrunkrs;
-}
-if (tl.createdAt) {
-var viaLokaal = new Date(tl.createdAt);
-if (!isNaN(viaLokaal.getTime())) return viaLokaal;
-}
-return null;
-}
-
 // Geeft voor het datumbereik-filter (zie labelDateField/setLabelDateField)
 // het millisecondentijdstip van het gekozen datumveld terug, of 0 als dat
 // veld voor deze order ontbreekt (zelfde val-terug-gedrag als voorheen voor
 // "label" hieronder - zo'n order valt dan simpelweg buiten elk periodefilter
 // behalve "Aangepaste periode" zonder ingevulde van/t-m-datums).
+// Let op (2-1-2027, op verzoek van Pieter): de optie "Op aanmaakdatum label
+// (Trunkrs)" (field === 'aanmaak') is uit de dropdown verwijderd - dubbele
+// info t.o.v. "Op aanmaakdatum label (lokaal)" hieronder. De bijbehorende
+// getLabelAanmaakDatumTrunkrs() had geen ander doel meer en is meteen mee
+// verwijderd.
 function getOrderDateFieldTimestamp(o, field) {
-if (field === 'aanmaak') { var a = getLabelAanmaakDatumTrunkrs(o); return a ? a.getTime() : 0; }
 if (field === 'levering') { var d = getOrderLeverDatum(o); return d ? d.getTime() : 0; }
 var tl = o._trunkrsLabel;
 return tl && tl.createdAt ? new Date(tl.createdAt).getTime() : 0;
@@ -4985,11 +4974,10 @@ var datumLabel = escapeHtml(formatLabelDateTime(tl.createdAt));
 // eigen serverklok op het moment van aanmaken) ook de leverdatum, bij
 // voorkeur rechtstreeks uit de Trunkrs-API i.p.v. lokale/geraden waarden -
 // zelfde korte dd-mm-jjjj-notatie als de "Inkomend"-tabel. De aparte
-// "AANMAAK DATUM"-kolom (Trunkrs' eigen aanmaakdatum, via
-// getLabelAanmaakDatumTrunkrs) is op 31-12-2026 weer verwijderd: die was
-// dubbele info t.o.v. "DATUM LABEL" hieronder. De functie zelf blijft
-// bestaan - wordt nog gebruikt door het datumbereik-filter ("Op
-// aanmaakdatum label (Trunkrs)", zie getOrderDateFieldTimestamp).
+// "AANMAAK DATUM"-kolom (Trunkrs' eigen aanmaakdatum) is op 31-12-2026 weer
+// verwijderd: die was dubbele info t.o.v. "DATUM LABEL" hieronder. De
+// bijbehorende datumbereik-filteroptie ("Op aanmaakdatum label (Trunkrs)")
+// en functie zijn op 2-1-2027 om dezelfde reden verwijderd.
 var leverDatumObj = getOrderLeverDatum(o);
 var leverDatum = leverDatumObj ? escapeHtml(leverDatumObj.toLocaleDateString('nl-NL', {day:'2-digit',month:'2-digit',year:'numeric'})) : '-';
 var printedBy = tl.printedBy ? '<span class="printed-by">' + escapeHtml(tl.printedBy) + '</span>' : '<span class="printed-by niet-geprint">Nog niet geprint</span>';
