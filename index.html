@@ -5005,7 +5005,22 @@ return /^data:/i.test(pdf) ? pdf : ('data:application/pdf;base64,' + pdf);
 // gebruikelijke geval tot dusver) blijft het label gewoon als PDF openen de
 // terugval.
 function printLabelForOrder(ordNummer) {
-var o = findOrderByOrdNummer(ordNummer) || (packGoCurrent && String(packGoCurrent.order._ordNummer || packGoCurrent.order.number) === String(ordNummer) ? packGoCurrent.order : null);
+// Belangrijk: eerst scanGoCurrent/packGoCurrent checken, pas daarna de
+// algemene allOrders-lijst (findOrderByOrdNummer). Reden: bij het automatisch
+// aanmaken+printen van een label (scanGoCreateLabel/packGoCreateLabel) wordt
+// _trunkrsLabel rechtstreeks op scanGoCurrent.order/packGoCurrent.order gezet.
+// allOrders wordt echter periodiek in z'n geheel vervangen door een nieuwe
+// /api/orders-fetch (zie loadOrders: "allOrders = freshOrders") - ververst die
+// achtergrondpoll zich toevallig vlak voor het label klaar is, dan bevat de
+// nieuwe allOrders-kopie van deze order nog geen _trunkrsLabel, terwijl
+// scanGoCurrent/packGoCurrent 'm wel al heeft. findOrderByOrdNummer gaf dan
+// een "geldig" (maar label-loos) order-object terug, dus de oude "||"-keten
+// stopte daar al en kwam nooit bij scanGoCurrent/packGoCurrent uit - vandaar
+// de intermitterende "Geen label-URL gevonden"-melding (gemeld door Pieter,
+// 2-1-2027, vooral bij het laatste item van een scansessie).
+var o = (scanGoCurrent && scanGoCurrent.order && String(scanGoCurrent.order._ordNummer || scanGoCurrent.order.number) === String(ordNummer) && scanGoCurrent.order._trunkrsLabel ? scanGoCurrent.order : null) ||
+(packGoCurrent && packGoCurrent.order && String(packGoCurrent.order._ordNummer || packGoCurrent.order.number) === String(ordNummer) && packGoCurrent.order._trunkrsLabel ? packGoCurrent.order : null) ||
+findOrderByOrdNummer(ordNummer);
 var tl = o && o._trunkrsLabel;
 if (!tl || !tl.label) { alert('Geen label-URL gevonden voor deze order.'); return; }
 var station = findDirectPrintStation('label');
